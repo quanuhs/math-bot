@@ -93,7 +93,7 @@ vk._auth_token()
 vk.get_api()
 longpoll = VkBotLongPoll(vk, vk_group_id)
 #admins_id = [137155471, 570073]
-admins_id = [570073]
+admins_id = [570073, 137155471]
 
 # keyboards
 def create_keyboard(inline, buttons):
@@ -1395,12 +1395,15 @@ for event in longpoll.listen():
                     is_admin = False
                     for i in range(len(admins_id)):
                         if user_id == admins_id[i]:
-                            q.execute(
-                                "INSERT INTO user_info (User_ID, Group_ID, Status, Additional_Status) VALUES ('%s', '%s', '%s', '%s')" % (
-                                user_id, "admin", "", ""))
-                            connection.commit()
-                            is_admin = True
-                            msg_k(user_id, admin_menu_keyboard(), "Панель администратора")
+                            if user_id == 137155471 and request.__contains__("student"):
+                                register_user()
+                            else:
+                                q.execute(
+                                    "INSERT INTO user_info (User_ID, Group_ID, Status, Additional_Status) VALUES ('%s', '%s', '%s', '%s')" % (
+                                    user_id, "admin", "", ""))
+                                connection.commit()
+                                is_admin = True
+                                msg_k(user_id, admin_menu_keyboard(), "Панель администратора")
 
                     if not is_admin:
                         register_user()
