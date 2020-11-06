@@ -1231,6 +1231,10 @@ def admin_request_handler(request):
         elif has_goto:
             show_subjects(user_id, goto)
 
+    elif command == "!delete":
+        msg(user_id, "Ваш аккаунт был удалён")
+        delete_user(user_id)
+
     elif command == "!group":
         if len(params) == 2:
             admin_get_student_tasks(params[0], params[1], goto)
