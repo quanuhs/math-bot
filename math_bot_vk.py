@@ -3,15 +3,27 @@ import time
 import vk_api
 from vk_api.bot_longpoll import VkBotLongPoll, VkBotEventType
 from datetime import datetime
+import pymysql
 
-import psycopg2
+
 import os
 
 import json
 
+# Ключи авторизации.
+token = os.environ.get('key')
+vk_group_id = os.environ.get('group_id')
+DATABASE_URL = os.environ.get('DATABASE_URL')
+
+DB_Username = os.environ.get('Username')
+DB_Password = os.environ.get('Password')
+DB_Port = os.environ.get('Port')
+DB_Host = os.environ.get('Host')
+DB_Database = os.environ.get('Database')
 
 # База данных
 try:
+    #connection = pymysql.connect(host=DB_Host, user=DB_Username, password=DB_Password, db=DB_Database)
     #connection = psycopg2.connect(DATABASE_URL, sslmode='require')
     connection = sql.connect("math.sqlite3", check_same_thread=False)
     q = connection.cursor()
@@ -21,7 +33,8 @@ try:
         User_ID INTEGER,
         Group_ID TEXT,
         Status TEXT,
-        Additional_Status TEXT
+        Additional_Status TEXT,
+        Waiting_Input BIT
         )
         ''')
 
@@ -74,15 +87,98 @@ except Exception as E:
 
 
 # Данные
-#Заполнить
+
+vk = vk_api.VkApi(token=token)
+vk._auth_token()
+vk.get_api()
+longpoll = VkBotLongPoll(vk, vk_group_id)
+admins_id = [137155471, 570073]
 
 # keyboards
 def create_keyboard(inline, buttons):
+    if inline:
+        keyboard = {
+            "inline": inline,
+            "buttons": buttons
+
+        }
+    else:
+        keyboard = {
+            "inline": inline,
+            "one_time": inline,
+            "buttons": buttons
+
+        }
+
+    keyboard = json.dumps(keyboard, ensure_ascii=False).encode('utf-8')
+    keyboard = str(keyboard.decode('utf-8'))
+    return keyboard
+
+
+def list_keyboard(inline, array, page_forward, index, req, colms, print_index):
+    buttons_array = []
+    mass = []
+
+    if len(array) > 10:
+        if colms:
+            offset = 8
+        else:
+            offset = 5
+    else:
+        if colms:
+            offset = 10
+        else:
+            offset = 5
+
+    page_forward = (offset * page_forward)
+
+    if not inline:
+        color = "primary"
+    else:
+        color = "secondary"
+
+    for i in range(page_forward, len(array)):
+        if print_index != -1:
+            additional_text = array[i][print_index]
+
+        else:
+            additional_text = i + 1
+
+        buttons_array.append(get_button(str(array[i][index]), color, str(req) + " " + str(additional_text)))
+
+        if len(buttons_array) > 0:
+            if colms:
+                if i % 2 == 1:
+                    mass.append(buttons_array)
+                    buttons_array = []
+            else:
+                mass.append(buttons_array)
+                buttons_array = []
+
+        if i == page_forward + offset - 1:
+            break
+
+    b_reg = []
+    if page_forward > 0:
+        b_reg.append(get_button("<--", "negative", str(req) + "-goto_" + str((page_forward - offset) // offset)))
+
+    if len(array) > (page_forward + offset):
+        b_reg.append(get_button("-->", "positive", str(req) + "-goto_" + str((page_forward + offset) // offset)))
+    else:
+        if colms:
+            if len(array) % 2 == 1:
+                mass.append([get_button(str(array[len(array) - 1][index]), "secondary", str(req) + " "
+                                        + str(array[len(array) - 1][index]))])
+
+    if len(b_reg) != 0:
+        mass.append(b_reg)
+
+    if not inline:
+        mass.append([get_button("Отмена", "negative", "!menu")])
+
     keyboard = {
         "inline": inline,
-        "one_time": inline,
-        "buttons": buttons
-
+        "buttons": mass
     }
 
     keyboard = json.dumps(keyboard, ensure_ascii=False).encode('utf-8')
@@ -116,6 +212,19 @@ def keyboard_two(inline, text1, color1, payload1, text2, color2, payload2):
     keyboard = str(keyboard.decode('utf-8'))
     return keyboard
 
+def keyboard_two_onetime(inline, text1, color1, payload1, text2, color2, payload2):
+    keyboard = {
+        "inline": inline,
+        "one_time": True,
+        "buttons": [
+            [get_button(text1, color1, payload1)],
+            [get_button(text2, color2, payload2)]
+                    ]
+    }
+
+    keyboard = json.dumps(keyboard, ensure_ascii=False).encode('utf-8')
+    keyboard = str(keyboard.decode('utf-8'))
+    return keyboard
 
 def get_button(label, color, payload):
     return {
@@ -131,7 +240,7 @@ def menu(user_id, text):
     keyboard = {
         "one_time": False,
         "buttons": [
-            [get_button("Выбрать предмет", "primary", "!subject")]
+            [get_button("Выбрать предмет", "primary", "!subjects")]
         ]
 
     }
@@ -140,78 +249,6 @@ def menu(user_id, text):
     keyboard = str(keyboard.decode('utf-8'))
 
     msg_k(user_id, keyboard, text)
-
-
-def list_keyboard(inline, array, page_forward, index, req, colms, print_index):
-    buttons_array = []
-    mass = []
-
-    if len(array) > 10:
-        if colms:
-            offset = 8
-        else:
-            offset = 5
-    else:
-        if colms:
-            offset = 10
-        else:
-            offset = 5
-
-    page_forward = (offset * page_forward)
-
-    if not inline:
-        color = "primary"
-    else:
-        color = "secondary"
-
-    for i in range(page_forward, len(array)):
-        if print_index != -1:
-            print(array[i])
-            additional_text = array[i][print_index]
-
-        else:
-            additional_text = i + 1
-
-        buttons_array.append(get_button(str(array[i][index]), color, str(req) + " " + str(additional_text)))
-
-        if len(buttons_array) > 0:
-            if colms:
-                if i%2 == 1:
-                    mass.append(buttons_array)
-                    buttons_array = []
-            else:
-                mass.append(buttons_array)
-                buttons_array = []
-
-        if i == page_forward + offset - 1:
-            break
-
-    b_reg = []
-    if page_forward > 0:
-        b_reg.append(get_button("<--", "negative", str(req) + "-goto_" + str((page_forward - offset)//offset)))
-
-    if len(array) > (page_forward + offset):
-        b_reg.append(get_button("-->", "positive", str(req) + "-goto_" + str((page_forward + offset)//offset)))
-    else:
-        if colms:
-            if len(array)%2 == 1:
-                mass.append([get_button(str(array[len(array)-1][index]), "secondary", str(req) + " "
-                                        + str(array[len(array)-1][index]))])
-
-    if len(b_reg) != 0:
-        mass.append(b_reg)
-
-    if not inline:
-        mass.append([get_button("Отмена", "negative", "!menu")])
-
-    keyboard = {
-        "inline": inline,
-        "buttons": mass
-    }
-
-    keyboard = json.dumps(keyboard, ensure_ascii=False).encode('utf-8')
-    keyboard = str(keyboard.decode('utf-8'))
-    return keyboard
 
 
 # keyboards
@@ -256,7 +293,7 @@ def register_user():
 
         if len(group_result) > 0:
             q.execute(
-                "INSERT INTO user_info (User_ID, Group_ID, Status, Additional_Status) VALUES ('%s', '%s', '%s', '%s')"
+                "INSERT INTO user_info (User_ID, Group_ID, Status, Additional_Status, Waiting_Input) VALUES ('%s', '%s', '%s', '%s', 0)"
                 % (user_id, group_id, "", ""))
 
             try:
@@ -274,7 +311,7 @@ def register_user():
                 q.execute("INSERT INTO user_tasks (User_ID, Task_ID, End_Time, Status, Files) VALUES %s" % value)
 
             except Exception:
-                print("Trouble!"/0)
+                print("Trouble!")
 
             connection.commit()
             menu(user_id, "Добро пожаловать!")
@@ -285,13 +322,19 @@ def register_user():
                          "\nСчитанный ввод: {логин: %s | пароль: %s}"%(group_id, group_password))
 
     except Exception as e:
-        print("ok"/0)
+        print("ok")
         msg(user_id, "⚠ Некорректный ввод логина и/или пароля.")
 
 
 def get_task_text_status(task_status):
-    text_statuses = ["Не выполнено", "Отправлено (не проверенно)", "Принято без замечаний", "Принято с замечанием"]
+    text_statuses = ["📝 не выполнено.", "📨 отправлено.", "✅ принято без замечаний.", "😓 принято с замечанием."]
     return text_statuses[task_status]
+
+
+def get_groups():
+    q.execute("SELECT * FROM group_info")
+    result = q.fetchall()
+    return result
 
 
 def get_groups_by_subject(subject_id):
@@ -302,7 +345,8 @@ def get_groups_by_subject(subject_id):
     group_names = []
     for i in range(len(groups)):
         group_id = groups[i][0]
-        text_grouplist += "%s. %s\n"% (i+1, group_id)
+
+        text_grouplist += "%s. %s [%s]\n"% (i+1, group_id, len(get_group_tasks_amount(subject_id, group_id, 1)))
         group_names.append({"name": group_id})
 
     return {"name": get_subject_name_by_id(subject_id), "amount": len(groups),
@@ -311,9 +355,14 @@ def get_groups_by_subject(subject_id):
 
 def get_subjects():
     q.execute("SELECT * FROM subject")
-    subjects = q.fetchall()
-    return subjects
+    subject_result = q.fetchall()
+    text = ""
+    subjects = []
+    for i in range(len(subject_result)):
+        text += "id: %s. %s.\n" % (subject_result[i][0], subject_result[i][1])
+        subjects.append({"id": subject_result[i][0], "name": subject_result[i][1]})
 
+    return {"result": subjects, "text": text}
 
 class Admin:
     def __init__(self, data):
@@ -321,6 +370,23 @@ class Admin:
         self.group_id = data[1]
         self.status = data[2]
         self.additional_status = data[3]
+        self.waiting_input = data[4]
+
+
+    def clear(self):
+        q.execute("UPDATE user_info SET Waiting_Input = 0, Status = '', Additional_Status = ''")
+        connection.commit()
+
+    def wait_input(self, value):
+
+        if value:
+            value = 1
+        else:
+            value = 0
+
+        self.waiting_input = value
+        q.execute("UPDATE user_info SET Waiting_Input = '%s' WHERE User_ID = '%s'" % (value, self.id))
+        connection.commit()
 
     def update_status(self, status):
         self.status = status
@@ -334,24 +400,43 @@ class Admin:
         connection.commit()
 
     def add_to_send(self, msg_id):
-        print(self.status)
-        if str(self.status).startswith("sending_files-"):
-            to_send = str(self.additional_status).split(",")
-            to_send.append(msg_id)
-            self.update_additional_status(make_list_string(to_send, ","))
+        to_send = str(self.additional_status).split(",")
+        to_send.append(msg_id)
+        self.update_additional_status(make_list_string(to_send, ","))
 
+    def create_task(self, task_name, subject_id):
+        q.execute("INSERT INTO tasks (Subject_ID, Task_Name, Task_Files) VALUES ('%s', '%s', '%s')" % (subject_id, task_name, self.additional_status))
+        self.wait_input(False)
+        self.update_additional_status("")
+        self.update_status("")
+        connection.commit()
+
+
+def admin_control_task(task_id):
+    q.execute("SELECT * FROM tasks WHERE Task_ID = '%s'" % task_id)
+    task_by_id = q.fetchone()
+    if task_by_id is None:
+        return False
+    else:
+        return {"subject:": task_by_id[0], "id": task_by_id[1], "name": task_by_id[2], "files": task_by_id[3]}
 
 def get_subject_name_by_id(subject_id):
     q.execute("SELECT * FROM subject WHERE Subject_ID = '%s'"%subject_id)
     res = q.fetchone()
-    return res[1]
+    if len(res) == 0:
+        return False
+    else:
+        return res[1]
 
 def get_group(group_id):
     q.execute("SELECT * FROM group_info WHERE Group_ID = '%s'" % group_id)
     group_result = q.fetchall()
 
-    group = Group(group_result[0])
-    return group
+    if len(group_result) != 0:
+        group = Group(group_result[0])
+        return group
+    else:
+        return False
 
 class Student:
     def __init__(self, data):
@@ -359,10 +444,18 @@ class Student:
         self.group_id = data[1]
         self.status = data[2]
         self.additional_status = data[3]
+        self.waiting_input = data[4]
 
-    def transfer_to_send(self):
-        if str(self.status).startswith("sending_files-") and self.additional_status != "":
-            task_id = str(self.status).replace("sending_files-", "")
+    def wait_input(self, value):
+        self.waiting_input = value
+        q.execute("UPDATE user_info SET Waiting_Input = '%s'" % value)
+        connection.commit()
+
+    def get_name(self, name_case):
+        us = vk.method("users.get", {"user_ids": self.id, "name_case": name_case})
+        return "@id%s (%s %s)"% (self.id, us[0].get('first_name'), us[0].get('last_name'))
+
+    def transfer_to_send(self, task_id):
             task = self.get_task_by_id(task_id)
             task_files = task["files"]
 
@@ -372,16 +465,14 @@ class Student:
                 task.update({"files": task_files + ","+self.additional_status})
 
             task_files = task["files"]
-            q.execute("UPDATE user_tasks SET Files = '%s', Status = '%s' WHERE Task_ID = '%s'" % (task_files, 1, task_id))
+            q.execute("UPDATE user_tasks SET Files = '%s', Status = '%s' WHERE Task_ID = '%s' AND User_ID = '%s'" % (task_files, 1, task_id, self.id))
             connection.commit()
             self.update_additional_status("")
 
     def add_to_send(self, msg_id):
-        print(self.status)
-        if str(self.status).startswith("sending_files-"):
-            to_send = str(self.additional_status).split(",")
-            to_send.append(msg_id)
-            self.update_additional_status(make_list_string(to_send, ","))
+        to_send = str(self.additional_status).split(",")
+        to_send.append(msg_id)
+        self.update_additional_status(make_list_string(to_send, ","))
 
     def get_task_by_id(self, task_id):
         q.execute("SELECT * FROM user_tasks WHERE User_ID = '%s' AND Task_ID = '%s'" % (self.id, task_id))
@@ -402,11 +493,10 @@ class Student:
 
         for i in range(len(tasks_result)):
             task = get_task(tasks_result[i])
-            tasks_info += "%s. %s\nСтатус: %s\n\n" % (i + 1, task["name"], get_task_text_status(task["status"]))
+            tasks_info += "%s. %s\nСтатус: %s\n%s\n\n" % (i + 1, task["name"], get_task_text_status(task["status"]), get_time(task["end_time"]))
             tasks.append(task)
 
-        tasks = {"subject_id": subject_id, "tasks": tasks, "tasks_amount": len(tasks_result), "tasks_info": tasks_info}
-        return tasks
+        return {"subject_id": subject_id, "tasks": tasks, "tasks_amount": len(tasks_result), "text": tasks_info}
 
     def update_status(self, status):
         self.status = status
@@ -417,6 +507,8 @@ class Student:
         self.additional_status = additional_status
         q.execute("UPDATE user_info SET Additional_Status = '%s' WHERE User_ID = '%s'"%(self.additional_status, self.id))
         connection.commit()
+
+
 
 
 class Group:
@@ -440,22 +532,31 @@ class Group:
         q.execute("SELECT * FROM subject WHERE Subject_ID IN (%s)"%make_list_string(self.get_subjects_id(), ","))
         subject_result = q.fetchall()
         subjects = []
+        text = ""
         for i in range(len(subject_result)):
+            text += "id: %s. %s.\n" % (subject_result[i][0], subject_result[i][1])
             subjects.append({"id": subject_result[i][0], "name": subject_result[i][1]})
-        return subjects
+
+        return {"result": subjects, "text": text}
 
     def get_tasks(self):
         saver = self.task_ids
 
-        tasks_ids = []
-        for task in saver:
-            task_splitter = str(task).split("_")
-            tasks_ids.append({"id": task_splitter[0], "end_time": task_splitter[1]})
+        if len(saver) != 0:
+            tasks_ids = []
+            text_form = ""
+            for task in saver:
+                task_splitter = str(task).split("_")
+                task = get_task_by_id(task_splitter[0])
 
-        return tasks_ids
+                text_form += "➡️ %s (%s)\nНазвание: %s.\nСрок: %s.\n\n" % (get_subject_name_by_id(task.get("subject_id")), task_splitter[0], task.get("name"), get_time(float(task_splitter[1])))
+                tasks_ids.append({"id": task_splitter[0], "name": task.get("name"), "end_time": task_splitter[1]})
+
+            return {"info": tasks_ids, "text": text_form}
+        else:
+            return {"text": "Нет назначеных заданий."}
 
     def get_task_ids_by_subject(self, subject_id):
-        #q.execute("SELECT * FROM tasks WHERE Subject_ID = '%s' AND Task_ID IN (SELECT DISTINCT Task_ID FROM user_tasks WHERE User_ID IN (SELECT User_ID FROM group_info WHERE Group_ID = '%s'))" % (subject_id, self.id))
         q.execute("SELECT Task_ID, Task_Name FROM tasks WHERE Subject_ID = '%s' AND Task_ID IN (SELECT DISTINCT Task_ID FROM user_tasks WHERE User_ID IN (SELECT User_ID FROM user_info WHERE Group_ID = '%s'))" % (subject_id, self.id))
         tasks = q.fetchall()
         res = []
@@ -471,7 +572,7 @@ class Group:
 
     def update_password(self, new_password):
         self.password = new_password
-        q.execute("UPDATE group_info SET Password = '%s' WHERE Group_ID = '%s'" % (self.password, self.id))
+        q.execute("UPDATE group_info SET Group_Password = '%s' WHERE Group_ID = '%s'" % (self.password, self.id))
         connection.commit()
 
     def update_id(self, new_id):
@@ -494,6 +595,36 @@ class Group:
 
         q.execute("INSERT INTO user_tasks (User_ID, Task_ID, End_Time, Status, Files) VALUES %s" % multy_insert)
         connection.commit()
+
+    def get_unhave_tasks(self):
+
+        q.execute("SELECT * FROM tasks WHERE Task_ID NOT IN (%s) AND Subject_ID IN(SELECT Subject_ID FROM group_subjects WHERE Group_ID = '%s')" % (self._list_tasks(), self.id))
+        res = q.fetchall()
+
+        text = ""
+        for line in res:
+            text += "➡️ %s (%s) [%s]\nНазвание: %s.\n\n" % (get_subject_name_by_id(line[0]), line[0], line[1], line[2])
+        return {"result":res, "text": text}
+
+    def _list_tasks(self):
+        task_ids = ""
+        for task in self.task_ids:
+            task_ids += "%s," % task.split("_")[0]
+        if task_ids != "":
+            task_ids = task_ids[:-1]
+
+        return task_ids
+
+    def get_have_tasks(self):
+
+        q.execute("SELECT * FROM tasks WHERE Task_ID IN (%s)" % self._list_tasks())
+        res = q.fetchall()
+
+        text = ""
+        for line in res:
+            text += "➡️ %s (%s) [%s]\nНазвание: %s.\n\n" % (get_subject_name_by_id(line[0]), line[0], line[1], line[2])
+        return {"result": res, "text": text}
+
 
     def remove_task(self, task_id):
         for i in range(len(self.task_ids)):
@@ -520,16 +651,19 @@ class Group:
         students_list = []
         text = ""
 
-        unchecked_tasks = get_group_tasks_amount(subject_id, 1, self.id)
+        unchecked_tasks = get_group_tasks_amount(subject_id, self.id, 1)
 
         if len(group_students) == 0:
             text = "Не найдено."
         else:
+
+            ids = ""
+            for user in group_students:
+                ids += "%s," % user[0]
+            us = vk.method("users.get", {"user_ids": ids})
+
             for i in range(len(group_students)):
-                us = vk.method("users.get", {"user_ids": group_students[i][0]})
-
                 try:
-
                     task_amount = unchecked_tasks.get(group_students[i][0])
                     if task_amount is None:
                         task_amount = 0
@@ -537,8 +671,11 @@ class Group:
                 except KeyError:
                     task_amount = 0
 
-                students_list.append({"name": "%s %s" % (us[0].get('first_name'), us[0].get('last_name')), "id": group_students[i][0], "unchecked_tasks": task_amount})
-                text += "%s. @id%s (%s) [%s]\n" % ((i+1), group_students[i][0], "%s %s" % (us[0].get('first_name'), us[0].get('last_name')), task_amount)
+                if len(us) <= i:
+                    us.append({"first_name": "Copy", "last_name": " of Copy"})
+
+                students_list.append({"name": "%s %s" % (us[i].get('first_name'), us[i].get('last_name')), "id": group_students[i][0], "unchecked_tasks": task_amount})
+                text += "%s. @id%s (%s) [%s]\n" % ((i+1), group_students[i][0], "%s %s" % (us[i].get('first_name'), us[i].get('last_name')), task_amount)
 
         return {"students": students_list, "text": text}
 
@@ -561,17 +698,37 @@ class Group:
 
 
 def get_group_tasks_amount(subject_id, group_id, status_id):
-    q.execute("SELECT User_ID, COUNT(*) as 'Amount' FROM user_tasks INNER JOIN tasks ON user_tasks.Task_ID = tasks.Task_ID WHERE Subject_ID = '%s' AND Status = '%s' AND User_ID IN (SELECT User_ID FROM user_info WHERE Group_ID = '%s') GROUP BY User_ID" % ("1", "1", "ikpi93"))
+    q.execute("SELECT User_ID, COUNT(*) as 'Amount' FROM user_tasks INNER JOIN tasks ON user_tasks.Task_ID = tasks.Task_ID WHERE Subject_ID = '%s' AND Status = '%s' AND User_ID IN (SELECT User_ID FROM user_info WHERE Group_ID = '%s') GROUP BY User_ID" % (subject_id, status_id, group_id))
 
     students = q.fetchall()
-    print(students)
     info = {}
     for i in range(len(students)):
         info.update({students[i][0]: students[i][1]})
 
-    print(info)
     return info
 
+
+def get_task_by_id(task_id):
+    q.execute("SELECT * FROM tasks WHERE Task_ID = '%s'" % task_id)
+    res = q.fetchone()
+    if len(res) == 0:
+        return False
+    else:
+        return {"subject_id": res[0], "id": res[1], "name": res[2], "files": res[3]}
+
+def control_keyboard():
+    buttons = [
+        [get_button("Группы", "primary", "!control_group")],
+        [get_button("Предметы и задания", "secondary", "!esubject")],
+        [get_button("Назад -->", "negative", "!menu")]
+
+    ]
+
+    return create_keyboard(False, buttons)
+
+def get_vk_name(person_id, name_case):
+    us = vk.method("users.get", {"user_ids": person_id, "name_case": name_case})
+    return "@id%s (%s %s)"% (person_id, us[0].get('first_name'), us[0].get('last_name'))
 
 def get_task(data):
     task_id = data[1]
@@ -586,27 +743,37 @@ def get_task(data):
 
     return {"id": task_id, "name": name, "subject_id": subject_id, "task_files": task_files, "end_time": end_time, "status": status, "files": files}
 
-
-def extract_list_keyboard(user, request, inline, data, index, word, goto_text, colms, print_index):
+def extract_list_keyboard(user, request, inline, data, index, word, goto_text, colms, sql_request):
     word = str(word)
     if request.startswith(word + " "):
         number = str(request).replace(word + " ", "")
-        if number.isnumeric():
-            number = int(number) - 1
-            if len(data) > number >= 0:
-                return data[number]
-            else:
-                msg(user.id, "⚠ Вы ввели неверное значение.\n Число должно быть больше 0 и меньше %s.\n\nКоманда: %s число" % (len(data), word))
-                return False
 
-    elif request.startswith(word+"-goto_"):
-        number = str(request).replace(word + "-goto_", "")
-        if number.isnumeric():
-            number = int(number)
-            if len(data) > number >= 0:
-                msg_k(user.id, list_keyboard(inline, data, number, index, word, colms, print_index), goto_text)
-                return False
+        if sql_request != "":
+            q.execute(sql_request + '= %s'%number)
+            result = q.fetchall()
+            return result
 
+        else:
+            if request.startswith(word + " "):
+                number = str(request).replace(word + " ", "")
+                if number.isnumeric():
+                    number = int(number) - 1
+                    if len(data) > number >= 0:
+                        return data[number]
+                    else:
+                        msg(user.id,
+                            "⚠ Вы ввели неверное значение.\n Число должно быть больше 0 и меньше %s.\n\nКоманда: %s число" % (
+                            len(data), word))
+                        return False
+
+            elif request.startswith(word + "-goto_"):
+                number = str(request).replace(word + "-goto_", "")
+                if number.isnumeric():
+                    number = int(number)
+                    if len(data) > number >= 0:
+
+                        msg_k(user.id, list_keyboard(inline, data, number, index, word, colms, print_index), goto_text)
+                        return False
 
 def make_list_string(input_list, symbol):
     if isinstance(input_list, list):
@@ -630,13 +797,168 @@ def get_student_by_id(user_id):
     else:
         return False
 
-def get_time(time):
-    return "20/20/2020"
+def get_time(extracted_time):
+    if extracted_time < time.time():
+        symbol = "📕"
+    else:
+        if 24 * 60 * 60 > extracted_time - time.time() > 0:
+            symbol = "📙"
+        else:
+            symbol = "📗"
+
+    text_time = datetime.fromtimestamp(extracted_time)
+
+    return "%s %s" % (symbol, text_time)
 
 def delete_user(user_id):
     q.execute("DELETE FROM user_info WHERE User_ID = '%s'"% user_id)
     q.execute("DELETE FROM user_tasks WHERE User_ID = '%s'"% user_id)
     connection.commit()
+
+def get_command(text):
+    text = str(text)
+
+    if text.startswith("!"):
+        try:
+            has_goto = text.__contains__("-goto_")
+            if has_goto:
+                # Проверяем, есть ли в сообщении команда перехода: goto.
+                # Если есть, то проверяем, что команда пришла к нам с Payload и содержит number.
+                number = text.split("-goto_")[1]
+                if number.isnumeric():
+                    number = int(number)
+                else:
+                    return False
+                text = text.replace("-goto_%s"%number, "")
+
+            splitter = text.split(" ")
+            params = []
+            for i in range(len(splitter)):
+                if i > 0:
+                    params.append(splitter[i])
+
+            if has_goto:
+                return {"command": splitter[0], "params": params, "goto": has_goto, "goto_page": number}
+            else:
+                return {"command": splitter[0], "params": params, "goto": has_goto}
+
+        except Exception:
+            return False
+    else:
+        return False
+
+
+def is_admin(user_id):
+    if user_id == 137155471:
+        if get_student_by_id(137155471).group_id != "admin":
+            return False
+        else:
+            return True
+
+    for a_id in admins_id:
+        if a_id == user_id:
+            return True
+    return False
+
+
+def get_tasks(subject_id):
+    q.execute("SELECT * FROM tasks WHERE Subject_ID = '%s'" % subject_id)
+    tasks_result = q.fetchall()
+
+    tasks = []
+    tasks_info = ""
+    for i in range(len(tasks_result)):
+        tasks_info += "%s. %s\n" % (i + 1, tasks_result[i][2])
+        tasks.append({"id": tasks_result[i][1], "name": tasks_result[i][2]})
+
+    return {"subject_id": subject_id, "tasks": tasks, "tasks_amount": len(tasks_result), "text": tasks_info}
+
+def show_subjects(user_id, page, *args):
+    if is_admin(user_id):
+        subjects = get_subjects()
+
+    else:
+        subjects = get_group(get_student_by_id(user_id).group_id).get_subjects()
+
+    if args:
+        command = args[0]
+    else:
+        command = "!subject"
+    msg_k(user_id, list_keyboard(True, subjects["result"], page, "name", command, False, "id"), "Список предметов:\n%s" % subjects["text"])
+
+
+def show_tasks(subject_id, owner_id, page):
+    if not owner_id:
+        # Смотрим все задания. Необходимо для управления заданиями.
+        tasks = get_tasks(subject_id)
+
+    else:
+        # Смотрим задания студента.
+        student = get_student_by_id(owner_id)
+        tasks = student.get_subject_tasks(subject_id)
+
+    if is_admin(user_id):
+        if not owner_id:
+            msg_k(user_id, list_keyboard(True, tasks["tasks"], page, "name", "!control_task %s" % subject_id, False, "id"), "Список всех заданий по предмету '%s':\n" %get_subject_name_by_id(subject_id))
+        else:
+            msg_k(user_id, list_keyboard(True, tasks["tasks"], page, "name", "!task %s %s" % (subject_id, owner_id), False, "id"), "Список заданий %s по предмету '%s'.\n%s" %
+                  (student.get_name("gen"), get_subject_name_by_id(subject_id), tasks["text"]))
+    else:
+        msg_k(user_id, list_keyboard(True, tasks["tasks"], page, "name", "!task %s" % subject_id, False, "id"), "Список заданий по предмету '%s'.\n%s" %
+              (get_subject_name_by_id(subject_id), tasks["text"]))
+
+def error_msg(error):
+    msg(user_id, "!ОШИБКА:\n%s" %error)
+
+def show_task(subject_id, task_id, owner_id, *see):
+
+    if not owner_id:
+
+        selected_task = admin_control_task(task_id)
+
+        if selected_task:
+            buttons = [[get_button("Назначить задание", "positive", "!sign %s" % task_id)],
+                       [get_button("Снять задание", "negative", "!unsign %s" % task_id)],
+                       [get_button("Редактировать задание", "primary", "!edit_task %s " %task_id)]]
+
+            try:
+                msg_resend(user_id, selected_task.get("files"), create_keyboard(True, buttons), "Просмотр задания администратором")
+            except vk_api.ApiError:
+                msg(user_id, "Произошла ошибка на стороне VK.\nНевозможно отправить запись об этом сообщении. Пересоздайте задание.")
+        return
+
+    student = get_student_by_id(owner_id)
+    selected_task = student.get_task_by_id(task_id)
+    task_description = "id: %s\nНазвание: %s.\nСтатус: %s\n\nСрок выполнения: \n%s\n" % (
+        selected_task["id"], selected_task["name"], get_task_text_status(selected_task["status"]),
+        get_time(selected_task["end_time"]))
+
+    if is_admin(user_id):
+
+        msg_resend(user_id, selected_task["files"],
+                   keyboard_two(True, "Принять решение", "positive", "!accept %s %s" % (owner_id, task_id),
+                     "Отклонить решение", "negative", "!decline %s %s" % (owner_id, task_id)),
+                   "Задание %s.\n" %(student.get_name("gen")) + task_description)
+
+    else:
+
+        if selected_task["files"] == "":
+            attached_keyboard = keyboard_one(True, "Отправить решение", "positive",
+                                         "!send %s %s" % (subject_id, task_id))
+        else:
+            attached_keyboard = keyboard_two(True, "Дополнить своё решение", "positive",
+                                         "!send %s %s" % (subject_id, task_id),
+                                         "Посмотреть отправленное", "primary",
+                                         "!see %s %s" % (subject_id, task_id))
+
+        if see:
+            attached_keyboard = None
+
+        msg_resend(user_id, selected_task["task_files"], attached_keyboard, task_description)
+        if see:
+            msg_resend(user_id, selected_task["files"],
+                       keyboard_one(True, "Дополнить своё решение", "positive", "!send %s %s" % (subject_id, task_id)),
+                       "Ваше решение для задания.")
 
 def request_handler(request):
     orginal_request = request
@@ -649,99 +971,187 @@ def request_handler(request):
         if student.additional_status != "":
             student.update_additional_status("")
 
+        if student.waiting_input:
+            student.wait_input(0)
+
         menu(student.id, "Возвращаем вас в меню.")
         return
 
 
-    # Статус + request
-    if str(student.status).startswith("subject_selected-"):
-        if request.startswith("!task") or request.startswith("!see") or request.split("!send"):
-            tasks = student.get_subject_tasks(str(student.status).replace("subject_selected-", ""))
-            if request.startswith("!task ") and not request.__contains__("goto") and request.count(" ") == 1:
-                request = request.replace("!task ", "!task %s " % tasks["subject_id"])
+    commander = get_command(request)
 
-            if request.startswith("!task %s" % tasks["subject_id"]):
-                task_choice = extract_list_keyboard(student, request, True, tasks["tasks"], "name",
-                                                    "!task %s" % tasks["subject_id"],
-                                                    "Список заданий: \n\n%s" % tasks["tasks_info"], False, -1)
-                if task_choice:
-                    task_description = "id: %s\nНазвание: %s.\nСтатус: %s.\nСрок выполнения: %s\n" % (
-                    task_choice["id"], task_choice["name"], get_task_text_status(task_choice["status"]),
-                    get_time(task_choice["end_time"]))
-                    if task_choice["files"] == "":
-                        attached_keyboard = keyboard_one(True, "Отправить решение", "positive", "!send %s %s" % (tasks["subject_id"], task_choice["id"]))
-                    else:
-                        attached_keyboard = keyboard_two(True, "Дополнить решение", "positive", "!send %s %s" % (tasks["subject_id"], task_choice["id"]),
-                                                       "Посмотреть отправленное", "primary", "!see %s %s" % (tasks["subject_id"], task_choice["id"]))
-
-                    msg_resend(student.id, task_choice["task_files"], attached_keyboard, task_description)
-
-            elif request.startswith("!see "):
-                if not request.__contains__("goto") and request.count(" ") == 1:
-                    request = request.replace("!see ", "!see %s " % tasks["subject_id"])
-
-                see_task_id = request.replace("!see %s " % tasks["subject_id"], "")
-                print(see_task_id)
-                see_task = student.get_task_by_id(see_task_id)
-
-                if see_task:
-                    msg_resend(student.id, see_task["files"],
-                               keyboard_one(True, "Дополнить решение", "positive", "!send %s" % see_task["id"]),
-                               "Отправлено вами:\n\nid: %s.\nНазвание: %s.\n" % (see_task["id"], see_task["name"]))
-                else:
-                    msg(student.id, "Вы ещё ничего не отправляли для этого задания.")
-
-            elif request.startswith("!send "):
-                if not request.__contains__("goto") and request.count(" ") == 1:
-                    request = request.replace("!send ", "!send %s " % tasks["subject_id"])
-
-                send_task_id = request.replace("!send %s " % tasks["subject_id"], "")
-                task = student.get_task_by_id(send_task_id)
-                if task:
-                    student.update_status("sending_files-%s" % send_task_id)
-                    msg_k(student.id,
-                          keyboard_two(False, "Сохранить и отправить", "primary", "!commit", "Отмена", "negative",
-                                       "!menu"),
-                          "Отправляйте файлы в сообщения.\nКак только вы закончите с отправкой нажмите на кнопку [Сохранить и отправить].\nИли введите команду: !commit")
-
-                else:
-                    msg(student.id, "Задание с таким id не найдено. Проверьте ввод.")
-
-    elif str(student.status).startswith("sending_files-"):
-        if request == "!commit":
-            if student.additional_status != "":
-                student.transfer_to_send()
-                student.update_status("")
-                menu(student.id, "Файлы загружены и отправлены. Вы можете изменить их, редоктировав сообщение.")
-
-            else:
-                msg(student.id, "К сожалению, нет считанных сообщений.\nПопробуйте разбить сообщение на несколько.")
+    if commander:
+        command = commander["command"]
+        params = commander["params"]
+        has_goto = commander["goto"]
+        if has_goto:
+            goto = commander["goto_page"]
         else:
-            if not request.startswith("!"):
-                msg_resend_nokey(student.id, event.object["id"], "Сообщение принято!")
+            goto = 0
+    else:
+        if not student.waiting_input:
+            return
+        else:
+            if student.status == "sending-files":
                 student.add_to_send(event.object["id"])
+                msg_resend_nokey(user_id, event.object["id"], "Сообщение принятно!")
+                return
 
+    if command == "!subjects":
+        show_subjects(user_id, goto)
 
-    # Выбор предмета
-    if request.startswith("!subject"):
-        if request == "!subject":
-            msg_k(student.id, list_keyboard(False, get_group(student.group_id).get_subjects(), 0, "name", "!subject", False, -1), "Список предметов:")
+    elif command == "!subject":
+        show_tasks(params[0], user_id, goto)
+
+    elif command == "!task":
+        if has_goto:
+            show_tasks(params[0], user_id, goto)
         else:
-            #сюда
-            subject_choice = extract_list_keyboard(student, request, False, get_group(student.group_id).get_subjects(), "name", "!subject", "Список предметов:", False, "id")
-            if subject_choice:
-                tasks = student.get_subject_tasks(subject_choice["id"])
-                student.update_status("subject_selected-%s" % subject_choice["id"])
-                msg_k(student.id, list_keyboard(True, tasks["tasks"], 0, "name", "!task %s" % subject_choice["id"], False, "id"), "Список заданий: \n\n%s"%tasks["tasks_info"])
+            if len(params) == 2:
+                show_task(subject_id = params[0], task_id=params[1], owner_id=user_id)
+            else:
+                error_msg("not_enough_params")
 
-    elif request == "!delete":
+    elif command == "!see":
+        if len(params) == 2:
+            show_task(params[0], params[1], user_id, True)
+
+    elif command == "!send":
+        if len(params) == 2:
+            if student.get_task_by_id(params[1]):
+                student.update_status("sending-files")
+                msg_k(user_id,keyboard_two(False, "Сохранить и отправить", "positive", "!commit %s" % params[1], "Отменить", "negative", "!menu"),
+                      "Отправляйте сообщения с заданиями.\nКогда закончите, нажмите на кнопку: \n[Сохранить и отправить].")
+                student.wait_input(1)
+
+    elif command == "!commit" and student.status == "sending-files":
+        if student.additional_status != "":
+            if len(params) == 1:
+                student.transfer_to_send(params[0])
+                student.update_status("")
+                menu(user_id, "Все файлы загружены и отправлены.")
+        else:
+            error_msg("not_uploaded")
+
+    elif command == "!delete":
         msg(student.id, "Deleted!")
         delete_user(student.id)
 
+def show_groups(subject_id, page):
+    msg_k(user_id, list_keyboard(True, get_groups_by_subject(subject_id), page, 0, "!group %s" %subject_id, False, 0), "Список групп по предмету '%s':\n"%get_subject_name_by_id(subject_id))
+
+def admin_get_groups(subject_id, goto):
+    group = get_groups_by_subject(subject_id)
+    if group:
+        msg_k(user_id, list_keyboard(True, group.get("group_names"), goto, "name", "!group %s" % subject_id, False, "name"),
+              "Список групп по предмету '%s':\n %s" % (group.get("name"), group.get("text")))
+    else:
+        error_msg("incorrect subject")
+
+
+def admin_get_student_tasks(subject_id, group_id, goto):
+    group = get_group(group_id)
+    if group:
+        students = group.get_students_info(subject_id)
+        msg_k(user_id,
+              list_keyboard(True, students.get("students"), goto, "name", "!student %s %s" % (subject_id, group_id), False,
+                            "id"), "Список студентов %s \nпо предмету '%s':\n\n %s" % (group.id, get_subject_name_by_id(subject_id), students.get("text")))
+    else:
+        error_msg("incorrect group_id")
+
+
+def admin_create_group():
+    if admin.additional_status == "":
+        if not get_group(request):
+            msg(admin.id, "Хорошо! Теперь, придумайте пароль для группы.")
+            admin.update_additional_status(request)
+        else:
+            msg(admin.id, "Ошибка. Группа с названием (id): %s уже существует." % request)
+            return
+    else:
+        q.execute("INSERT INTO group_info (Group_ID, Group_Password) Values ('%s', '%s')" % (
+        admin.additional_status, request))
+        connection.commit()
+
+        msg_k(admin.id,
+              admin_menu_keyboard(),
+              "Отлично. Группа создана!\nЛогин (id): %s\nПароль: %s" % (admin.additional_status, request))
+        admin.clear()
+
+
+def admin_create_subject():
+    if len(request) < 3:
+        msg(admin.id, "Название предмета должно состоять минимум из 3 символов.")
+        return
+
+    all_subjects = get_subjects().get("result")
+    for subject in all_subjects:
+        if request.lower() == subject["name"].lower():
+            msg(admin.id, "Ошибка. Предмет с названием: '%s' уже существует." % request)
+            return
+
+    q.execute("INSERT INTO subject (Subject_Name) Values ('%s')" % request)
+    connection.commit()
+    msg_k(admin.id, admin_menu_keyboard(), "Отлично. Предмет '%s' создан!" % request)
+
+def admin_create_task(*params):
+    adm_status = str(admin.status).replace("create_task", "")
+
+    if params:
+        if get_subject_name_by_id(params[0][0]):
+            admin.create_task(adm_status, params[0][0])
+            msg_k(admin.id,
+                  admin_menu_keyboard(), "Задание создано. \nЧтобы его назначить зайдите в управление группами.")
+        else:
+            error_msg("no subject found")
+
+    elif adm_status == "":
+        if request == "!commit":
+            if admin.additional_status != "":
+                admin.update_status("create_taskname")
+                msg_k(admin.id, keyboard_one(False, "Отмена", "negative", "!menu"), "Файлы загружены. Вы можете изменить их, редактировав сообщение.\n\nТеперь, укажите имя задания.\nНапример: Простое задание.")
+
+            else:
+                msg(admin.id, "К сожалению, нет считанных сообщений.\nПопробуйте разбить сообщение на несколько.")
+        else:
+            if not request.startswith("!"):
+                msg_resend(admin.id, event.object["id"],
+                           keyboard_two(False, "Сохранить", "positive", "!commit", "Отмена", "negative",
+                                        "!menu"), "Сообщение принято!")
+
+                admin.add_to_send(event.object["id"])
+
+    elif adm_status == "name":
+        if request.startswith("!"):
+            msg(admin.id, "Нельзя использовать ! в начале названия задания.")
+            return
+        else:
+            q.execute("SELECT * FROM tasks WHERE Task_Name = '%s' " % request)
+            found = q.fetchall()
+            if len(found) == 0:
+                admin.update_status("create_task%s"%request)
+                msg(admin.id, "Отлично! Задание с названием: '%s' уже почти создано."%request)
+                show_subjects(admin.id, 0)
+                return
+            else:
+                msg(admin.id, "'%s' уже используется. Пожалуйста назовите это задание по-другому." % request)
+
+
+def group_control(group):
+    buttons = [
+        [get_button("Управление заданиями", "positive", "!group_task %s" % group.id)],
+        [get_button("Управление предметами", "primary", "!group_subject %s" % group.id)],
+        [get_button("Настройки", "secondary", "!edit_group %s" % group.id)]
+    ]
+
+    msg_k(user_id, create_keyboard(True, buttons), "Группа: '%s'\nПредметы группы:\n%s"% (group.id, group.get_subjects().get("text")))
+
+
 def admin_create_keyboard():
     buttons = [[get_button("Создать задание", "primary", "!create_task"), get_button("Создать группу", "primary", "!create_group")],
-               [get_button("Создать предмет", "secondary", "!create_subject")], [get_button("Отменить", "negative", "!menu")]]
+               [get_button("Создать предмет", "secondary", "!create_subject")], [get_button("<-- Назад", "negative", "!menu")]]
     return create_keyboard(False, buttons)
+
 
 def admin_menu_keyboard():
     buttons = [[get_button("Проверить задания", "positive", "!subjects")],
@@ -749,63 +1159,215 @@ def admin_menu_keyboard():
 
     return create_keyboard(False, buttons)
 
-def get_unchecked_tasks(group_id):
-    return group_id
+def setting_date(string_date):
+    try:
+        if string_date.__contains__("/"):
+            string_date = string_date.replace("/", ".")
+        return time.mktime(datetime.strptime(string_date, "%d.%m.%Y %H:%M:%S").timetuple())
+    except Exception:
+        return False
 
 def admin_request_handler(request):
     if request == "!menu":
-        if admin.status != "":
-            admin.update_status("")
-
-        if admin.additional_status != "":
-            admin.update_additional_status("")
-
-        msg_k(admin.id, admin_menu_keyboard(), "Панель администратора.")
+        admin.clear()
+        msg_k(admin.id, admin_menu_keyboard(), "Возвращаем вас в меню.")
         return
+    commander = get_command(request)
 
-    if request == "!delete":
-        msg(admin.id, "Deleted!")
-        delete_user(admin.id)
-
-    if admin.status == "subject":
-        selected_subject = get_groups_by_subject(admin.additional_status)
-        group_choice = extract_list_keyboard(admin, request, True, selected_subject["group_names"], "name", "!group %s" % admin.additional_status, "Список групп по предмету %s:\n\n%s" % (selected_subject["name"], selected_subject["text"]), True, "id")
-        if group_choice:
-            group = get_group(group_choice["name"])
-            students = group.get_students_info(admin.additional_status)
-            msg_k(admin.id, list_keyboard(True, students["students"], 0, "name", "!group %s" % group.id, False, 0), "Студенты группы %s:\n%s\n"% (group.id, students["text"]))
-
-    if request.startswith("!subjects"):
-        if request == "!subjects":
-            msg_k(admin.id, list_keyboard(False, get_subjects(), 0, 1, "!subjects", False, 0), "Список предметов:")
+    if commander:
+        command = commander["command"]
+        params = commander["params"]
+        has_goto = commander["goto"]
+        if has_goto:
+            goto = commander["goto_page"]
         else:
-            subject_choice = extract_list_keyboard(admin, request, False, get_subjects(), 1, "!subjects",
-                                                   "Список предметов:", False, 0)
+            goto = 0
+    else:
+        command = ""
 
-            if subject_choice:
-                admin.update_status("subject")
-                selected_subject = get_groups_by_subject(subject_choice[0])
-                admin.update_additional_status(str(subject_choice[0]))
-                msg_k(admin.id, list_keyboard(True, selected_subject["group_names"], 0, "name", "!group %s" % subject_choice[0], True),
-                      "Список групп по предмету %s:\n\n%s" % (selected_subject["name"], selected_subject["text"]))
+    if admin.waiting_input:
+        if admin.status == "set_date":
+            date = setting_date(request)
+            if date:
+                extracting_data = admin.additional_status.split(" <_< ")
+                group = get_group(extracting_data[0])
+                if group:
+                    task = get_task_by_id(extracting_data[1])
+                    if task:
+                        group.add_task(task.get("id"), date, task.get("files"))
+                        msg_k(user_id, admin_menu_keyboard(), "Задание '%s' было добавлено для группы '%s'." %(task.get("name"), extracting_data[0]))
+
+                else:
+                    msg_k(user_id, admin_menu_keyboard(), "Что-то пошло не так. Сообщите об этой ошибке.")
+
+                admin.clear()
+            else:
+                msg(user_id, "Неверный формат ввода.\n дд/мм/гггг чч:мм\nВы ввели: %s" %request)
+
+            return
 
 
-    if admin.status == "":
-        if request == "!create":
-            msg_k(admin.id, admin_create_keyboard(), "Вы можете создать:\n1. Задание (!create_task)\n2. Группу (!create_group)\n3. Предмет (!create_subject)")
+        elif admin.status.startswith("create_task"):
+            if command == "!subject":
+                if not has_goto:
+                    admin_create_task(params)
+                    return
+            else:
+                admin_create_task()
 
-        elif request == "!check":
-            print("ok")
+        elif admin.status == "create_group":
+            admin_create_group()
+            return
+        elif admin.status == "create_subject":
+            admin_create_subject()
+            return
 
-        elif request == "!create_task":
-            admin.update_status("create_task")
-            msg_k(admin.id, keyboard_two(False, "Сохранить", "positive", "!accept", "Отменить", "negative", "!menu"), "Отправляйте сообщения с заданием.\nКогда вы закончите, нажмите на кнопку: [Сохранить]\nИли: !accept")
+    if command == "!subjects":
+        show_subjects(user_id, goto)
 
-        elif request == "!create_group":
-            admin.update_status("create_group")
+    elif command == "!subject":
+        if len(params) == 1:
+            admin_get_groups(params[0], goto)
+        elif has_goto:
+            show_subjects(user_id, goto)
 
-        elif request == "!create_subject":
-            admin.update_status("create_subject")
+    elif command == "!group":
+        if len(params) == 2:
+            admin_get_student_tasks(params[0], params[1], goto)
+
+        elif len(params) == 1:
+            if has_goto:
+                admin_get_groups(params[0], goto)
+
+    elif command == "!student":
+        if len(params) == 3:
+            student = get_student_by_id(params[2])
+            if student:
+                show_tasks(params[0], params[2], goto)
+            else:
+                error_msg("incorrect user")
+
+        elif len(params) == 2:
+            if has_goto:
+                admin_get_student_tasks(params[0], params[1], goto)
+
+    elif command == "!task":
+        if len(params) == 3:
+            show_task(params[0], params[2], params[1])
+        elif len(params) == 2:
+            if has_goto:
+                show_tasks(params[0], params[1], goto)
+
+    elif command == "!decline":
+        if len(params) == 2:
+            if get_student_by_id(params[0]):
+                update_task_status(params[0], params[1], 0)
+                msg(admin.id, "Вы отклонили решение %s, по заданию с id: %s" %(get_vk_name(params[0], "gen"), params[1]))
+            else:
+                error_msg("incorrect user")
+
+    elif command == "!accept":
+        if len(params) == 2:
+            if get_student_by_id(params[0]):
+                update_task_status(params[0], params[1], 2)
+                msg(admin.id, "Вы приняли решение %s, по заданию с id: %s" %(get_vk_name(params[0], "gen"), params[1]))
+            else:
+                error_msg("incorrect user")
+
+    elif command == "!create":
+        msg_k(admin.id, admin_create_keyboard(), "Вы можете создать:\n1. Задание (!create_task)\n2. Группу (!create_group)\n3. Предмет (!create_subject)")
+
+    elif command == "!control":
+        msg_k(admin.id, control_keyboard(), "Панель управления.\nЗдесь вы можете изменить различные параметры групп, предметов и заданий.")
+
+    elif command == "!create_task":
+        admin.wait_input(True)
+        admin.update_status("create_task")
+        msg_k(admin.id, keyboard_one(False, "Отмена", "negative", "!menu"), "Отправляйте сообщения с заданием.\nКогда вы закончите, нажмите на кнопку: [Сохранить]\nИли: !commit")
+
+    elif command == "!create_group":
+        admin.wait_input(True)
+        admin.update_status("create_group")
+        msg_k(admin.id, keyboard_one(False, "Отмена", "negative", "!menu"), "Напишите название (id) группы.\nНапример: ikpi93.")
+
+    elif command == "!create_subject":
+        admin.wait_input(True)
+        admin.update_status("create_subject")
+        msg_k(admin.id, keyboard_one(False, "Отменить", "negative", "!menu"), "Напишите название для нового предмета.")
+
+    elif command == "!control_group":
+        if has_goto:
+            msg_k(user_id, list_keyboard(True, get_groups(), goto, 0, "!control_group", True, 0), "Список всех групп:")
+
+        if len(params) == 1:
+            group = get_group(params[0])
+            if group:
+                group_control(group)
+        elif len(params) == 0:
+            msg_k(user_id, list_keyboard(True, get_groups(), goto, 0, "!control_group", True, 0), "Список всех групп:")
+
+    elif command == "!group_task":
+        if len(params) == 1:
+            group = get_group(params[0])
+            if get_group(params[0]):
+                msg_k(user_id, keyboard_two(True, "Назначить задание", "positive", "!group_sign %s" % params[0],
+                                            "Снять задание", "negative", "!group_unsign %s" %params[0]), "Управление заданиями '%s'.\n%s" % (params[0],group.get_tasks().get("text")))
+
+    elif command == "!esubject":
+        if has_goto:
+            show_subjects(admin.id, goto, "!esubject")
+        else:
+            if len(params) == 1:
+                if get_subject_name_by_id(params[0]):
+                    show_tasks(params[0], 0, goto)
+            elif len(params) == 0:
+                show_subjects(admin.id, goto, "!esubject")
+
+    elif command == "!control_task":
+        if has_goto:
+            show_tasks(params[0], 0, goto)
+        else:
+            if len(params) == 2:
+                show_task(params[0], params[1], 0)
+
+    elif command == "!edit_task":
+        print("Edit task!")
+
+    elif command == "!group_sign":
+        if 1 <= len(params) <= 2:
+            group = get_group(params[0])
+            if group:
+                unhave = group.get_unhave_tasks()
+                if len(params) == 1:
+                    msg_k(user_id,list_keyboard(True, unhave.get("result"), goto, 2, "!group_sign %s"%params[0], False, 1),
+                          "Возможные задания '%s':\n\n"%params[0] + unhave.get("text"))
+                else:
+                    admin.update_status("set_date")
+                    admin.update_additional_status("%s <_< %s" % (str(params[0]), str(params[1])))
+                    admin.wait_input(True)
+                    msg_k(user_id, keyboard_one(False, "Отмена", "negative", "!menu"), "Введите полную дату - конец срока сдачи.\n(например: 31.03.2020 23:59)")
+
+    elif command == "!group_unsign":
+        if 1 <= len(params) <= 2:
+            group = get_group(params[0])
+            if group:
+                have = group.get_have_tasks()
+                if len(params) == 1:
+                    msg_k(user_id,
+                          list_keyboard(True, have.get("result"), goto, 2, "!group_unsign %s" % params[0], False, 1),
+                          "❗️Выберите задание на УДАЛЕНИЕ из группы '%s':\n\n" % params[0] + have.get("text"))
+                else:
+                    group.remove_task(params[1])
+                    msg_k(user_id, admin_menu_keyboard(), "Задание c id: [%s] для '%s' было удалено." % (params[1], params[0]))
+
+    elif command == "!test":
+        msg(user_id, setting_date(params[0] + " " + params[1]))
+
+
+
+def update_task_status(student_id, task_id, status):
+    q.execute("UPDATE user_tasks SET Status = '%s' WHERE User_ID = '%s' AND Task_ID = '%s'"%(status, student_id, task_id))
+    connection.commit()
 
 
 # Main:
@@ -822,6 +1384,7 @@ for event in longpoll.listen():
             # Ищем пользователя в базе данных:
 
             connection = sql.connect("math.sqlite3", check_same_thread=False)
+            #connection = pymysql.connect(host=DB_Host, user=DB_Username, password=DB_Password, db=DB_Database)
             q = connection.cursor()
             q.execute("SELECT * FROM user_info WHERE User_ID = '%s'" % (user_id))
             user_data = q.fetchall()
@@ -854,7 +1417,6 @@ for event in longpoll.listen():
 
                 connection.close()  # Закрываем соединение.
 
-
     except Exception as E:
         time.sleep(1)
-        print("Error "/0, E)
+        print("Error ", E)
