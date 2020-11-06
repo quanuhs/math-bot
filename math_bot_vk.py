@@ -26,7 +26,7 @@ try:
     connection = pymysql.connect(host=DB_Host, user=DB_Username, password=DB_Password, db=DB_Database)
     #connection = psycopg2.connect(DATABASE_URL, sslmode='require')
     #connection = sql.connect("math.sqlite3", check_same_thread=False)
-    #q = connection.cursor()
+    q = connection.cursor()
 
     q.execute('''CREATE TABLE user_info
         (
@@ -67,7 +67,7 @@ try:
     q.execute('''CREATE TABLE tasks
         (
         Subject_ID INTEGER,
-        Task_ID INTEGER PRIMARY KEY AUTOINCREMENT,
+        Task_ID MEDIUMINT NOT NULL AUTO_INCREMENT,
         Task_Name TEXT,
         Task_Files TEXT
         )
