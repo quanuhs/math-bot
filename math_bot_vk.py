@@ -92,7 +92,8 @@ vk = vk_api.VkApi(token=token)
 vk._auth_token()
 vk.get_api()
 longpoll = VkBotLongPoll(vk, vk_group_id)
-admins_id = [137155471, 570073]
+#admins_id = [137155471, 570073]
+admins_id = [570073]
 
 # keyboards
 def create_keyboard(inline, buttons):
@@ -1230,10 +1231,6 @@ def admin_request_handler(request):
             admin_get_groups(params[0], goto)
         elif has_goto:
             show_subjects(user_id, goto)
-
-    elif command == "!delete":
-        msg(user_id, "Ваш аккаунт был удалён")
-        delete_user(user_id)
 
     elif command == "!group":
         if len(params) == 2:
