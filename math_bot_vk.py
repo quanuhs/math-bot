@@ -23,10 +23,10 @@ DB_Database = os.environ.get('Database')
 
 # База данных
 try:
-    #connection = pymysql.connect(host=DB_Host, user=DB_Username, password=DB_Password, db=DB_Database)
+    connection = pymysql.connect(host=DB_Host, user=DB_Username, password=DB_Password, db=DB_Database)
     #connection = psycopg2.connect(DATABASE_URL, sslmode='require')
-    connection = sql.connect("math.sqlite3", check_same_thread=False)
-    q = connection.cursor()
+    #connection = sql.connect("math.sqlite3", check_same_thread=False)
+    #q = connection.cursor()
 
     q.execute('''CREATE TABLE user_info
         (
@@ -1384,8 +1384,8 @@ for event in longpoll.listen():
 
             # Ищем пользователя в базе данных:
 
-            connection = sql.connect("math.sqlite3", check_same_thread=False)
-            #connection = pymysql.connect(host=DB_Host, user=DB_Username, password=DB_Password, db=DB_Database)
+            #connection = sql.connect("math.sqlite3", check_same_thread=False)
+            connection = pymysql.connect(host=DB_Host, user=DB_Username, password=DB_Password, db=DB_Database)
             q = connection.cursor()
             q.execute("SELECT * FROM user_info WHERE User_ID = '%s'" % (user_id))
             user_data = q.fetchall()
