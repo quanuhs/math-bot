@@ -21,9 +21,11 @@ DB_Port = os.environ.get('Port')
 DB_Host = os.environ.get('Host')
 DB_Database = os.environ.get('Database')
 
+connection = pymysql.connect(host=DB_Host, user=DB_Username, password=DB_Password, db=DB_Database)
+
 # База данных
 try:
-    connection = pymysql.connect(host=DB_Host, user=DB_Username, password=DB_Password, db=DB_Database)
+    #connection = pymysql.connect(host=DB_Host, user=DB_Username, password=DB_Password, db=DB_Database)
     #connection = psycopg2.connect(DATABASE_URL, sslmode='require')
     #connection = sql.connect("math.sqlite3", check_same_thread=False)
     q = connection.cursor()
@@ -92,8 +94,7 @@ vk = vk_api.VkApi(token=token)
 vk._auth_token()
 vk.get_api()
 longpoll = VkBotLongPoll(vk, vk_group_id)
-#admins_id = [137155471, 570073]
-admins_id = [570073, 137155471]
+admins_id = [137155471, 570073]
 
 # keyboards
 def create_keyboard(inline, buttons):
@@ -355,15 +356,19 @@ def get_groups_by_subject(subject_id):
 
 
 def get_subjects():
-    q.execute("SELECT * FROM subject")
-    subject_result = q.fetchall()
-    text = ""
-    subjects = []
-    for i in range(len(subject_result)):
-        text += "id: %s. %s.\n" % (subject_result[i][0], subject_result[i][1])
-        subjects.append({"id": subject_result[i][0], "name": subject_result[i][1]})
+    try:
+        q.execute("SELECT * FROM subject")
+        subject_result = q.fetchall()
+        text = ""
+        subjects = []
+        for i in range(len(subject_result)):
+            text += "id: %s. %s.\n" % (subject_result[i][0], subject_result[i][1])
+            subjects.append({"id": subject_result[i][0], "name": subject_result[i][1]})
 
-    return {"result": subjects, "text": text}
+        return {"result": subjects, "text": text}
+    except Exception:
+        return {"result": [], "text": "не найдено"}
+
 
 class Admin:
     def __init__(self, data):
@@ -873,6 +878,7 @@ def get_tasks(subject_id):
         tasks.append({"id": tasks_result[i][1], "name": tasks_result[i][2]})
 
     return {"subject_id": subject_id, "tasks": tasks, "tasks_amount": len(tasks_result), "text": tasks_info}
+
 
 def show_subjects(user_id, page, *args):
     if is_admin(user_id):
@@ -1385,7 +1391,7 @@ for event in longpoll.listen():
             # Ищем пользователя в базе данных:
 
             #connection = sql.connect("math.sqlite3", check_same_thread=False)
-            connection = pymysql.connect(host=DB_Host, user=DB_Username, password=DB_Password, db=DB_Database)
+            #connection = pymysql.connect(host=DB_Host, user=DB_Username, password=DB_Password, db=DB_Database)
             q = connection.cursor()
             q.execute("SELECT * FROM user_info WHERE User_ID = '%s'" % (user_id))
             user_data = q.fetchall()
