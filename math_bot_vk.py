@@ -1463,4 +1463,4 @@ for event in longpoll.listen():
 
     except Exception as E:
         time.sleep(1)
-        print("Error "/0, E)
+        print("Error ", E)
