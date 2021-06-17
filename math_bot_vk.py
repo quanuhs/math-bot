@@ -101,7 +101,7 @@ vk = vk_api.VkApi(token=token)
 vk._auth_token()
 vk.get_api()
 longpoll = VkBotLongPoll(vk, vk_group_id)
-admins_id = [1371554711, 570073]
+admins_id = [137155471, 570073]
 
 # keyboards
 def create_keyboard(inline, buttons):
