@@ -65,6 +65,79 @@ class BotHandlerTests(unittest.TestCase):
             self.assertEqual(["501"], json.loads(task.material_ids))
         self.assertFalse(any("ошибка" in item["text"].lower() for item in self.transport.messages))
 
+    def test_creation_and_assignment_flows_can_be_cancelled_at_each_step(self):
+        self.send(1)
+        self.send(1, "!create_group")
+        self.assertEqual("!menu", self.transport.messages[-1]["buttons"][0][0].action)
+        self.send(1, "class-a")
+        self.assertEqual("!menu", self.transport.messages[-1]["buttons"][0][0].action)
+        self.send(1, "!menu")
+        with self.session_factory() as session:
+            self.assertIsNone(session.get(ClassGroup, "class-a"))
+
+        self.send(1, "!create_subject")
+        self.assertEqual("!menu", self.transport.messages[-1]["buttons"][0][0].action)
+        self.send(1, "!menu")
+
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.create_group("class-a", "secret")
+            subject = service.create_subject("Algebra")
+            service.add_subject_to_group("class-a", subject.id)
+            task = service.create_task(subject.id, "Exercises", [])
+            task_id = task.id
+
+        self.send(1, "!create_task")
+        self.assertEqual("!menu", self.transport.messages[-1]["buttons"][0][1].action)
+        self.send(1, "!commit")
+        self.assertEqual("!menu", self.transport.messages[-1]["buttons"][0][0].action)
+        self.send(1, "A new task")
+        self.assertIn(
+            "!menu",
+            {button.action for row in self.transport.messages[-1]["buttons"] for button in row},
+        )
+        self.send(1, "!menu")
+
+        self.send(1, "!control_group class-a")
+        self.send(1, "!sign_task class-a")
+        self.assertIn(
+            "!control_group class-a",
+            {button.action for row in self.transport.messages[-1]["buttons"] for button in row},
+        )
+        self.send(1, "!sign_task class-a {}".format(task_id))
+        self.assertIn(
+            "!control_group class-a",
+            {button.action for row in self.transport.messages[-1]["buttons"] for button in row},
+        )
+        self.send(1, "!control_group class-a")
+        with self.session_factory() as session:
+            self.assertEqual("", session.get(User, 1).state)
+
+    def test_student_can_cancel_submission_after_adding_a_file(self):
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.create_group("class-a", "secret")
+            service.register(42, "class-a", "secret")
+            subject = service.create_subject("Algebra")
+            service.add_subject_to_group("class-a", subject.id)
+            task = service.create_task(subject.id, "Exercises", [])
+            assignment = service.assign_task("class-a", task.id)
+            assignment_id = assignment.id
+
+        self.send(42, "!send {}".format(assignment_id))
+        self.send(42, message_id=501)
+        self.assertIn(
+            "!menu",
+            {button.action for row in self.transport.messages[-1]["buttons"] for button in row},
+        )
+        self.send(42, "!menu")
+
+        with self.session_factory() as session:
+            service = ClassroomService(session)
+            student = service.user(42)
+            self.assertEqual("", student.state)
+            self.assertIsNone(service.submission(student, assignment_id))
+
     def test_admin_menu_has_persistent_shortcuts_and_material_finish_button(self):
         self.send(1)
         menu = self.transport.messages[-1]
@@ -122,20 +195,23 @@ class BotHandlerTests(unittest.TestCase):
 
         self.send(1)
         admin_menu = self.transport.messages[-1]["buttons"]
-        self.assertEqual("primary", admin_menu[0][0].color)
-        self.assertEqual("negative", admin_menu[1][0].color)
+        self.assertEqual("Проверить задание", admin_menu[0][0].label)
+        self.assertEqual("positive", admin_menu[0][0].color)
+        self.assertEqual("primary", admin_menu[1][0].color)
+        self.assertEqual("secondary", admin_menu[2][0].color)
 
         self.send(1, "!control_group")
         groups = self.transport.messages[-1]["buttons"]
         self.assertEqual("Добавить группу", groups[0][0].label)
         self.assertEqual("primary", groups[0][0].color)
-        self.assertEqual("negative", next(row[0].color for row in groups if row[0].action == "!control_group class-a"))
+        self.assertEqual("positive", next(row[0].color for row in groups if row[0].action == "!control_group class-a"))
         self.assertIn("!control_group-goto_1", {button.action for row in groups for button in row})
         self.assertEqual("!menu", groups[-1][0].action)
 
         self.send(1, "!control_subject")
         subjects = self.transport.messages[-1]["buttons"]
         self.assertEqual("Добавить предмет", subjects[0][0].label)
+        self.assertEqual("secondary", next(row[0].color for row in subjects if row[0].action.startswith("!esubject ")))
         self.assertIn("!control_subject-goto_1", {button.action for row in subjects for button in row})
         self.assertEqual("!menu", subjects[-1][0].action)
 
@@ -148,7 +224,7 @@ class BotHandlerTests(unittest.TestCase):
             for button in row
             if button.action == "!control_task {} {}".format(subject_id, task_id)
         )
-        self.assertEqual("negative", task_button.color)
+        self.assertEqual("positive", task_button.color)
         self.assertIn("!control_tasks-goto_1", {button.action for row in tasks for button in row})
         self.assertEqual("!menu", tasks[-1][0].action)
 
@@ -156,10 +232,10 @@ class BotHandlerTests(unittest.TestCase):
             service = ClassroomService(session)
             service.review_submission(42, assignment_id, 2)
         self.send(1, "!menu")
-        self.assertEqual("positive", self.transport.messages[-1]["buttons"][1][0].color)
+        self.assertEqual("primary", self.transport.messages[-1]["buttons"][0][0].color)
         self.send(1, "!control_group")
         self.assertEqual(
-            "primary",
+            "secondary",
             next(
                 button.color
                 for row in self.transport.messages[-1]["buttons"]
@@ -169,7 +245,7 @@ class BotHandlerTests(unittest.TestCase):
         )
         self.send(1, "!control_tasks")
         self.assertEqual(
-            "primary",
+            "secondary",
             next(
                 button.color
                 for row in self.transport.messages[-1]["buttons"]

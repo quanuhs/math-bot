@@ -82,9 +82,21 @@ class BotHandler:
                     data = service.state_data(user)
                     data.setdefault("file_ids", []).append(str(message_id))
                     service.set_state(user, "submitting", data)
-                    self.transport.send(user.platform_user_id, "Сообщение принято.", forward_ids=[message_id])
+                    self.transport.send(
+                        user.platform_user_id,
+                        "Сообщение принято.",
+                        [[
+                            button("Сохранить и отправить", "!commit", "positive"),
+                            button("Отмена", "!menu", "negative"),
+                        ]],
+                        forward_ids=[message_id],
+                    )
                 else:
-                    self.transport.send(user.platform_user_id, "Не удалось получить id сообщения. Отправьте его ещё раз.")
+                    self.transport.send(
+                        user.platform_user_id,
+                        "Не удалось получить id сообщения. Отправьте его ещё раз.",
+                        [[button("Отмена", "!menu", "negative")]],
+                    )
             else:
                 self._menu(user.platform_user_id, "Выберите действие в меню.")
             return
@@ -133,7 +145,12 @@ class BotHandler:
             data = service.state_data(user)
             file_ids = data.get("file_ids", [])
             if not file_ids:
-                raise ValueError("Сначала отправьте хотя бы одно сообщение с решением.")
+                self.transport.send(
+                    user.platform_user_id,
+                    "Сначала отправьте хотя бы одно сообщение с решением.",
+                    [[button("Отмена", "!menu", "negative")]],
+                )
+                return
             service.submit_files(user, data["assignment_id"], file_ids)
             service.set_state(user)
             self._menu(user.platform_user_id, "Решение отправлено.")
@@ -233,9 +250,9 @@ class BotHandler:
                     "id": group.code,
                     "name": group.code,
                     "color": (
-                        "negative"
+                        "positive"
                         if service.has_submissions_to_review(group_code=group.code)
-                        else "primary"
+                        else "secondary"
                     ),
                 }
                 for group in groups
@@ -293,7 +310,7 @@ class BotHandler:
                         "name": "{} · {}".format(
                             item.task.name, STATUS_TEXT.get(status, STATUS_TEXT[0])
                         ),
-                        "color": "negative" if status == 1 else "primary",
+                        "color": "positive" if status == 1 else "secondary",
                     }
                 )
             self.transport.send(
@@ -319,9 +336,9 @@ class BotHandler:
                     "id": group.code,
                     "name": group.code,
                     "color": (
-                        "negative"
+                        "positive"
                         if service.has_submissions_to_review(group_code=group.code)
-                        else "primary"
+                        else "secondary"
                     ),
                 }
                 for group in groups
@@ -352,9 +369,9 @@ class BotHandler:
                         assignment.task.name, self._due_text(assignment.due_at)
                     ),
                     "color": (
-                        "negative"
+                        "positive"
                         if service.has_submissions_to_review(assignment_id=assignment.id)
-                        else "primary"
+                        else "secondary"
                     ),
                 }
                 for assignment in assignments
@@ -425,7 +442,11 @@ class BotHandler:
             )
         elif command == "!create_group":
             service.set_state(user, "create_group_code", {})
-            self.transport.send(user_id, "Введите название (логин) новой группы.")
+            self.transport.send(
+                user_id,
+                "Введите название (логин) новой группы.",
+                [[button("Отмена", "!menu", "negative")]],
+            )
         elif command == "!create_subject":
             service.set_state(user, "create_subject", {})
             self.transport.send(
@@ -464,9 +485,9 @@ class BotHandler:
                         "id": group.code,
                         "name": group.code,
                         "color": (
-                            "negative"
+                            "positive"
                             if service.has_submissions_to_review(group_code=group.code)
-                            else "primary"
+                            else "secondary"
                         ),
                     }
                     for group in groups
@@ -559,9 +580,9 @@ class BotHandler:
                     "id": "{} {}".format(task.subject_id, task.id),
                     "name": "{} · {}".format(task.subject.name, task.name),
                     "color": (
-                        "negative"
+                        "positive"
                         if service.has_submissions_to_review(task_id=task.id)
-                        else "primary"
+                        else "secondary"
                     ),
                 }
                 for task in service.tasks()
@@ -593,9 +614,9 @@ class BotHandler:
                         "id": task.id,
                         "name": task.name,
                         "color": (
-                            "negative"
+                            "positive"
                             if service.has_submissions_to_review(task_id=task.id)
-                            else "primary"
+                            else "secondary"
                         ),
                     }
                     for task in tasks
@@ -657,7 +678,11 @@ class BotHandler:
             if service.group(code):
                 raise ValueError("A group with that code already exists.")
             service.set_state(user, "create_group_password", {"code": code})
-            self.transport.send(user_id, "Теперь введите пароль группы.")
+            self.transport.send(
+                user_id,
+                "Теперь введите пароль группы.",
+                [[button("Отмена", "!menu", "negative")]],
+            )
             return True
         if user.state == "create_group_password" and not command:
             service.create_group(data["code"], text.strip())
@@ -672,7 +697,11 @@ class BotHandler:
         if user.state == "create_task_materials":
             if command == "!commit":
                 service.set_state(user, "create_task_name", data)
-                self.transport.send(user_id, "Введите название задания.")
+                self.transport.send(
+                    user_id,
+                    "Введите название задания.",
+                    [[button("Отмена", "!menu", "negative")]],
+                )
                 return True
             if command:
                 return False
@@ -698,10 +727,12 @@ class BotHandler:
             service.set_state(user, "create_task_subject", data)
             subjects = service.subjects()
             items = [{"id": subject.id, "name": subject.name} for subject in subjects]
+            keyboard = list_keyboard(items, "!subject", page, page_action="!subject")
+            keyboard.append([button("Отмена", "!menu", "negative")])
             self.transport.send(
                 user_id,
                 "Название сохранено. Выберите предмет для задания:",
-                list_keyboard(items, "!subject", page, page_action="!subject"),
+                keyboard,
             )
             return True
         if user.state == "create_task_subject" and command == "!subject" and len(params) == 1:
@@ -718,10 +749,12 @@ class BotHandler:
                 )
                 return True
             items = [{"id": subject.id, "name": subject.name} for subject in subjects]
+            keyboard = list_keyboard(items, "!subject", page, page_action="!subject")
+            keyboard.append([button("Отмена", "!menu", "negative")])
             self.transport.send(
                 user_id,
                 "Выберите предмет:",
-                list_keyboard(items, "!subject", page, page_action="!subject"),
+                keyboard,
             )
             return True
         if user.state == "set_due_date" and not command:
@@ -732,7 +765,11 @@ class BotHandler:
                     "Неверная дата. Используйте дд.мм.гггг чч:мм или пропустите срок.",
                     [[
                         button("Без срока", "!skip_due_date"),
-                        button("Отмена", "!menu", "negative"),
+                        button(
+                            "Отмена",
+                            "!control_group {}".format(data["group_code"]),
+                            "negative",
+                        ),
                     ]],
                 )
                 return True
@@ -823,9 +860,9 @@ class BotHandler:
             user_id,
             "Группа: {}\nПредметы: {}".format(group_code, subjects_text),
             [
-                [button("+ Задание", "!sign_task {}".format(group_code), "positive"),
+                [button("+ Задание", "!sign_task {}".format(group_code), "primary"),
                  button("- Задание", "!unsign_task {}".format(group_code), "negative")],
-                [button("+ Предмет", "!sign_subject {}".format(group_code)),
+                [button("+ Предмет", "!sign_subject {}".format(group_code), "primary"),
                  button("- Предмет", "!unsign_subject {}".format(group_code), "negative")],
                 [button("Удалить группу", "!delete_group {}".format(group_code), "negative")],
                 [button("Назад", "!control_group", "negative")],
@@ -863,7 +900,8 @@ class BotHandler:
         self.transport.send(
             user_id,
             "Выберите предмет для группы {}:".format(group_code),
-            list_keyboard(items, prefix, page, page_action=prefix),
+            list_keyboard(items, prefix, page, page_action=prefix)
+            + [[button("Отмена", "!control_group {}".format(group_code), "negative")]],
         )
 
     def _manage_group_tasks(self, service, user, command, params, page):
@@ -883,7 +921,11 @@ class BotHandler:
                     "Введите срок сдачи (дд.мм.гггг чч:мм) или назначьте задание без срока.",
                     [[
                         button("Без срока", "!skip_due_date"),
-                        button("Отмена", "!menu", "negative"),
+                        button(
+                            "Отмена",
+                            "!control_group {}".format(group_code),
+                            "negative",
+                        ),
                     ]],
                 )
             return
@@ -916,7 +958,8 @@ class BotHandler:
                 "{} {}".format(command, group_code),
                 page,
                 page_action="{} {}".format(command, group_code),
-            ),
+            )
+            + [[button("Отмена", "!control_group {}".format(group_code), "negative")]],
         )
 
     def _show_review(self, service, admin_id, student_id, assignment_id):
@@ -997,17 +1040,17 @@ class BotHandler:
 
     def _admin_menu(self, service, user_id, text):
         review_color = (
-            "negative"
+            "positive"
             if service.has_submissions_to_review()
-            else "positive"
+            else "primary"
         )
         self.transport.send(
             user_id,
             text,
             [
-                [button("Добавить задание", "!create_task", "primary")],
                 [button("Проверить задание", "!subjects", review_color)],
-                [button("Управление", "!control")],
+                [button("Добавить задание", "!create_task", "primary")],
+                [button("Управление", "!control", "secondary")],
             ],
             inline=False,
         )

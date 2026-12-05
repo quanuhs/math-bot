@@ -33,7 +33,7 @@ def list_keyboard(
             button(
                 item[label_key],
                 "{} {}".format(action_prefix, item[id_key]),
-                item.get(color_key, "primary") if color_key else "primary",
+                item.get(color_key, "secondary") if color_key else "secondary",
             )
         ]
         for item in page_items

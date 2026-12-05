@@ -42,6 +42,23 @@ class ClassroomServiceTests(unittest.TestCase):
         reviewed = self.service.review_submission(100, assignment.id, 2)
         self.assertEqual(2, reviewed.status)
 
+    def test_supplementing_a_reviewed_submission_marks_it_unread(self):
+        self.service.create_group("class-a", "secret")
+        self.service.register(100, "class-a", "secret")
+        subject = self.service.create_subject("Algebra")
+        self.service.add_subject_to_group("class-a", subject.id)
+        task = self.service.create_task(subject.id, "Exercises", [])
+        assignment = self.service.assign_task("class-a", task.id)
+        student = self.service.user(100)
+
+        self.service.submit_files(student, assignment.id, ["answer-1"])
+        self.service.review_submission(100, assignment.id, 2)
+        updated = self.service.submit_files(student, assignment.id, ["answer-2"])
+
+        self.assertEqual(1, updated.status)
+        self.assertEqual(["answer-1", "answer-2"], json.loads(updated.file_ids))
+        self.assertTrue(self.service.has_submissions_to_review(assignment_id=assignment.id))
+
     def test_cannot_assign_task_before_group_has_subject(self):
         self.service.create_group("class-a", "secret")
         subject = self.service.create_subject("Algebra")
