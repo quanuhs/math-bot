@@ -9,7 +9,9 @@ can also be reused by another messaging-platform adapter.
 Install `requirements.txt`, then set:
 
 - `VK_TOKEN`: VK community access token (`key` is accepted for older deployments).
-- `VK_GROUP_ID`: numeric VK community ID (`group_id` is accepted for older deployments).
+- `VK_GROUP_ID`: numeric VK community ID or its VK short name (`group_id` is
+  accepted for older deployments). Short names are resolved through the VK API
+  at startup.
 - `DATABASE_URL`: SQLAlchemy database URL. `CLEARDB_DATABASE_URL` is also
   accepted, including the legacy `mysql://` format. Defaults to a local SQLite
   database.
@@ -43,7 +45,8 @@ outbound internet access but no public IP, domain, or open inbound port.
    ```
 
    Set `VK_TOKEN` to the community access token and `VK_GROUP_ID` to the
-   numeric community ID. `ADMIN_IDS` is optional. Protect the file:
+   numeric community ID or its VK short name from the community URL.
+   `ADMIN_IDS` is optional. Protect the file:
 
    ```sh
    chmod 600 .env

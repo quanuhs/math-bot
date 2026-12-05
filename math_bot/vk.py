@@ -10,7 +10,14 @@ class VKTransport:
 
     def __init__(self, token, group_id):
         self.api = vk_api.VkApi(token=token).get_api()
-        self.longpoll = VkBotLongPoll(self.api._vk, group_id)
+        try:
+            resolved_group_id = int(group_id)
+        except ValueError:
+            groups = self.api.groups.getById(group_id=group_id)
+            if not groups:
+                raise RuntimeError("VK_GROUP_ID did not resolve to a VK community.")
+            resolved_group_id = int(groups[0]["id"])
+        self.longpoll = VkBotLongPoll(self.api._vk, resolved_group_id)
 
     def send(self, user_id, text, buttons=None, forward_ids=None):
         params = {
