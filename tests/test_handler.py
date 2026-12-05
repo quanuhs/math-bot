@@ -138,15 +138,17 @@ class BotHandlerTests(unittest.TestCase):
             self.assertEqual("", student.state)
             self.assertIsNone(service.submission(student, assignment_id))
 
-    def test_admin_menu_has_persistent_shortcuts_and_material_finish_button(self):
+    def test_admin_menu_has_inline_shortcuts_and_expanded_management(self):
         self.send(1)
         menu = self.transport.messages[-1]
-        self.assertFalse(menu["inline"])
+        self.assertTrue(menu["inline"])
         self.assertEqual(
             {
                 "!create_task",
                 "!subjects",
-                "!control",
+                "!control_group",
+                "!control_subject",
+                "!control_tasks",
             },
             {button.action for row in menu["buttons"] for button in row},
         )
@@ -160,13 +162,14 @@ class BotHandlerTests(unittest.TestCase):
         self.assertIn("завершить загрузку", self.transport.messages[-1]["text"].lower())
         self.send(1, "!control")
         control = self.transport.messages[-1]
+        self.assertTrue(control["inline"])
         self.assertEqual(
             {
                 "!control_group",
                 "!control_subject",
                 "!control_tasks",
             },
-            {button.action for row in control["buttons"] for button in row if button.action != "!menu"},
+            {button.action for button in control["buttons"][-1]},
         )
         self.send(1, "!preview")
         with self.session_factory() as session:
@@ -378,7 +381,7 @@ class BotHandlerTests(unittest.TestCase):
         self.send(1)
         self.send(1, "!not_a_command")
         self.assertIn("Неизвестная команда", self.transport.messages[-1]["text"])
-        self.assertFalse(self.transport.messages[-1]["inline"])
+        self.assertTrue(self.transport.messages[-1]["inline"])
 
         self.send(42, "привет")
         self.assertIn("меню", self.transport.messages[-1]["text"].lower())

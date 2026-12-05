@@ -465,16 +465,7 @@ class BotHandler:
                 ]],
             )
         elif command == "!control":
-            self.transport.send(
-                user_id,
-                "Панель управления:",
-                [
-                    [button("Группы", "!control_group")],
-                    [button("Предметы", "!control_subject")],
-                    [button("Задания", "!control_tasks")],
-                    [button("Назад", "!menu", "negative")],
-                ],
-            )
+            self._admin_menu(service, user_id, "Панель администратора")
         elif command == "!control_group":
             if len(params) == 1:
                 self._group_controls(service, user_id, params[0])
@@ -1050,9 +1041,12 @@ class BotHandler:
             [
                 [button("Проверить задание", "!subjects", review_color)],
                 [button("Добавить задание", "!create_task", "primary")],
-                [button("Управление", "!control", "secondary")],
+                [
+                    button("Группы", "!control_group", "secondary"),
+                    button("Предметы", "!control_subject", "secondary"),
+                    button("Задания", "!control_tasks", "secondary"),
+                ],
             ],
-            inline=False,
         )
 
     def _send_empty_list(self, user_id, text):
