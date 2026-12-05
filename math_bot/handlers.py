@@ -43,7 +43,7 @@ class BotHandler:
                 if user is None:
                     if user_id in self.admin_ids:
                         user = service.ensure_user(user_id, is_admin=True, platform=self.platform)
-                        self._admin_menu(user_id, "Панель администратора")
+                        self._admin_menu(service, user_id, "Панель администратора")
                         return
                     self._register_or_prompt(service, user_id, text)
                     return
@@ -186,7 +186,7 @@ class BotHandler:
         user_id = user.platform_user_id
         if command == "!menu":
             service.set_state(user)
-            self._admin_menu(user_id, "Панель администратора")
+            self._admin_menu(service, user_id, "Панель администратора")
             return
 
         if user.state:
@@ -201,6 +201,10 @@ class BotHandler:
                 "!create_task",
                 "!control",
                 "!control_group",
+                "!control_subject",
+                "!control_tasks",
+                "!esubject",
+                "!control_task",
                 "!preview_assignment",
             }:
                 service.set_state(user)
@@ -224,7 +228,18 @@ class BotHandler:
                     "По этому предмету пока нет групп.",
                 )
                 return
-            items = [{"id": group.code, "name": group.code} for group in groups]
+            items = [
+                {
+                    "id": group.code,
+                    "name": group.code,
+                    "color": (
+                        "negative"
+                        if service.has_submissions_to_review(group_code=group.code)
+                        else "primary"
+                    ),
+                }
+                for group in groups
+            ]
             self.transport.send(
                 user_id,
                 "Группы по предмету:",
@@ -233,6 +248,7 @@ class BotHandler:
                     "!group {}".format(params[0]),
                     page,
                     page_action="!subject {}".format(params[0]),
+                    color_key="color",
                 ),
             )
         elif command == "!group" and len(params) == 2:
@@ -268,12 +284,18 @@ class BotHandler:
                     "У этого студента пока нет заданий по предмету.",
                 )
                 return
-            items = [
-                {"id": item.id, "name": "{} · {}".format(item.task.name, STATUS_TEXT.get(
-                    (service.submission(student, item.id) or _EmptySubmission()).status, STATUS_TEXT[0]
-                ))}
-                for item in assignments
-            ]
+            items = []
+            for item in assignments:
+                status = (service.submission(student, item.id) or _EmptySubmission()).status
+                items.append(
+                    {
+                        "id": item.id,
+                        "name": "{} · {}".format(
+                            item.task.name, STATUS_TEXT.get(status, STATUS_TEXT[0])
+                        ),
+                        "color": "negative" if status == 1 else "primary",
+                    }
+                )
             self.transport.send(
                 user_id,
                 "Задания студента {} {}:".format(student.platform, student.platform_user_id),
@@ -282,6 +304,7 @@ class BotHandler:
                     "!review {} {}".format(student.platform_user_id, params[0]),
                     page,
                     page_action="!student {} {} {}".format(params[0], params[1], student.platform_user_id),
+                    color_key="color",
                 ),
             )
         elif command == "!review" and len(params) == 3:
@@ -291,11 +314,28 @@ class BotHandler:
             if not groups:
                 self._send_empty_list(user_id, "Пока нет групп для предпросмотра.")
                 return
-            items = [{"id": group.code, "name": group.code} for group in groups]
+            items = [
+                {
+                    "id": group.code,
+                    "name": group.code,
+                    "color": (
+                        "negative"
+                        if service.has_submissions_to_review(group_code=group.code)
+                        else "primary"
+                    ),
+                }
+                for group in groups
+            ]
             self.transport.send(
                 user_id,
                 "Выберите группу для просмотра заданий глазами студента:",
-                list_keyboard(items, "!preview_group", page, page_action="!preview"),
+                list_keyboard(
+                    items,
+                    "!preview_group",
+                    page,
+                    page_action="!preview",
+                    color_key="color",
+                ),
             )
         elif command == "!preview_group" and len(params) == 1:
             assignments = service.assignments_for_group(params[0])
@@ -311,6 +351,11 @@ class BotHandler:
                     "name": "{} · {}".format(
                         assignment.task.name, self._due_text(assignment.due_at)
                     ),
+                    "color": (
+                        "negative"
+                        if service.has_submissions_to_review(assignment_id=assignment.id)
+                        else "primary"
+                    ),
                 }
                 for assignment in assignments
             ]
@@ -322,6 +367,7 @@ class BotHandler:
                     "!preview_assignment",
                     page,
                     page_action="!preview_group {}".format(params[0]),
+                    color_key="color",
                 ),
             )
         elif command == "!preview_assignment" and len(params) == 1:
@@ -362,7 +408,11 @@ class BotHandler:
         elif command in ("!accept", "!decline") and len(params) == 2:
             status = 2 if command == "!accept" else 0
             service.review_submission(params[0], params[1], status, platform=self.platform)
-            self.transport.send(user_id, "Решение {}.".format("принято" if status == 2 else "отклонено"))
+            self._admin_menu(
+                service,
+                user_id,
+                "Решение {}.".format("принято" if status == 2 else "отклонено"),
+            )
         elif command == "!create":
             self.transport.send(
                 user_id,
@@ -398,11 +448,9 @@ class BotHandler:
                 user_id,
                 "Панель управления:",
                 [
-                    [button("Добавить группу", "!create_group"),
-                     button("Добавить предмет", "!create_subject")],
-                    [button("Добавить задание", "!create_task")],
-                    [button("Группы", "!control_group"),
-                     button("Предметы и задания", "!esubject")],
+                    [button("Группы", "!control_group")],
+                    [button("Предметы", "!control_subject")],
+                    [button("Задания", "!control_tasks")],
                     [button("Назад", "!menu", "negative")],
                 ],
             )
@@ -411,14 +459,33 @@ class BotHandler:
                 self._group_controls(service, user_id, params[0])
             else:
                 groups = service.groups()
-                if not groups:
-                    self._send_empty_list(user_id, "Пока нет групп для управления.")
-                    return
-                items = [{"id": group.code, "name": group.code} for group in groups]
+                items = [
+                    {
+                        "id": group.code,
+                        "name": group.code,
+                        "color": (
+                            "negative"
+                            if service.has_submissions_to_review(group_code=group.code)
+                            else "primary"
+                        ),
+                    }
+                    for group in groups
+                ]
+                keyboard = [[button("Добавить группу", "!create_group", "primary")]]
+                keyboard.extend(
+                    list_keyboard(
+                        items,
+                        "!control_group",
+                        page,
+                        page_action="!control_group",
+                        color_key="color",
+                    )
+                )
+                keyboard.append([button("В меню", "!menu", "negative")])
                 self.transport.send(
                     user_id,
                     "Все группы:",
-                    list_keyboard(items, "!control_group", page, page_action="!control_group"),
+                    keyboard,
                 )
         elif command == "!delete_group":
             if len(params) == 1:
@@ -446,7 +513,7 @@ class BotHandler:
                 )
         elif command == "!confirm_delete_group" and len(params) == 1:
             code = service.delete_group(params[0])
-            self._admin_menu(user_id, "Группа удалена: {}".format(code))
+            self._admin_menu(service, user_id, "Группа удалена: {}".format(code))
         elif command == "!delete_subject":
             if len(params) == 1:
                 subject = service.subject(params[0])
@@ -471,7 +538,46 @@ class BotHandler:
                 )
         elif command == "!confirm_delete_subject" and len(params) == 1:
             name = service.delete_subject(params[0])
-            self._admin_menu(user_id, "Предмет удалён: {}".format(name))
+            self._admin_menu(service, user_id, "Предмет удалён: {}".format(name))
+        elif command == "!control_subject":
+            subjects = service.subjects()
+            items = [{"id": subject.id, "name": subject.name} for subject in subjects]
+            keyboard = [[button("Добавить предмет", "!create_subject", "primary")]]
+            keyboard.extend(
+                list_keyboard(
+                    items,
+                    "!esubject",
+                    page,
+                    page_action="!control_subject",
+                )
+            )
+            keyboard.append([button("В меню", "!menu", "negative")])
+            self.transport.send(user_id, "Предметы:", keyboard)
+        elif command == "!control_tasks":
+            items = [
+                {
+                    "id": "{} {}".format(task.subject_id, task.id),
+                    "name": "{} · {}".format(task.subject.name, task.name),
+                    "color": (
+                        "negative"
+                        if service.has_submissions_to_review(task_id=task.id)
+                        else "primary"
+                    ),
+                }
+                for task in service.tasks()
+            ]
+            keyboard = [[button("Добавить задание", "!create_task", "primary")]]
+            keyboard.extend(
+                list_keyboard(
+                    items,
+                    "!control_task",
+                    page,
+                    page_action="!control_tasks",
+                    color_key="color",
+                )
+            )
+            keyboard.append([button("В меню", "!menu", "negative")])
+            self.transport.send(user_id, "Задания:", keyboard)
         elif command == "!sign_subject" and params:
             self._manage_group_subjects(service, user_id, command, params, page)
         elif command == "!unsign_subject" and params:
@@ -481,24 +587,31 @@ class BotHandler:
         elif command == "!esubject":
             if params:
                 tasks = service.tasks_for_subject(params[0])
-                if not tasks:
-                    subject = service.subject(params[0])
-                    self.transport.send(
-                        user_id,
-                        "По предмету «{}» пока нет заданий.".format(subject.name),
-                        [[button("Удалить предмет", "!delete_subject {}".format(subject.id), "negative")],
-                         [button("В меню", "!menu", "negative")]],
-                    )
-                    return
-                items = [{"id": task.id, "name": task.name} for task in tasks]
                 subject = service.subject(params[0])
-                keyboard = list_keyboard(
-                    items,
-                    "!control_task {}".format(params[0]),
-                    page,
-                    page_action="!esubject {}".format(params[0]),
+                items = [
+                    {
+                        "id": task.id,
+                        "name": task.name,
+                        "color": (
+                            "negative"
+                            if service.has_submissions_to_review(task_id=task.id)
+                            else "primary"
+                        ),
+                    }
+                    for task in tasks
+                ]
+                keyboard = [[button("Добавить задание", "!create_task", "primary")]]
+                keyboard.extend(
+                    list_keyboard(
+                        items,
+                        "!control_task {}".format(params[0]),
+                        page,
+                        page_action="!esubject {}".format(params[0]),
+                        color_key="color",
+                    )
                 )
                 keyboard.append([button("Удалить предмет", "!delete_subject {}".format(subject.id), "negative")])
+                keyboard.append([button("В меню", "!menu", "negative")])
                 self.transport.send(
                     user_id,
                     "Задания:",
@@ -506,14 +619,16 @@ class BotHandler:
                 )
             else:
                 subjects = service.subjects()
-                if not subjects:
-                    self._send_empty_list(user_id, "Пока нет предметов для управления.")
-                    return
                 items = [{"id": subject.id, "name": subject.name} for subject in subjects]
+                keyboard = [[button("Добавить предмет", "!create_subject", "primary")]]
+                keyboard.extend(
+                    list_keyboard(items, "!esubject", page, page_action="!control_subject")
+                )
+                keyboard.append([button("В меню", "!menu", "negative")])
                 self.transport.send(
                     user_id,
                     "Предметы:",
-                    list_keyboard(items, "!esubject", page, page_action="!esubject"),
+                    keyboard,
                 )
         elif command == "!control_task" and len(params) == 2:
             task = service.task(params[1])
@@ -530,7 +645,7 @@ class BotHandler:
         elif command == "!test" and params:
             self.transport.send(user_id, str(self._parse_due_date(" ".join(params))))
         else:
-            self._admin_menu(user_id, "Неизвестная команда. Вот меню администратора.")
+            self._admin_menu(service, user_id, "Неизвестная команда. Вот меню администратора.")
 
     def _handle_admin_state(self, service, user, message, text, command, params, page):
         data = service.state_data(user)
@@ -547,12 +662,12 @@ class BotHandler:
         if user.state == "create_group_password" and not command:
             service.create_group(data["code"], text.strip())
             service.set_state(user)
-            self._admin_menu(user_id, "Группа создана: {}".format(data["code"]))
+            self._admin_menu(service, user_id, "Группа создана: {}".format(data["code"]))
             return True
         if user.state == "create_subject" and not command:
             subject = service.create_subject(text)
             service.set_state(user)
-            self._admin_menu(user_id, "Предмет создан: {}".format(subject.name))
+            self._admin_menu(service, user_id, "Предмет создан: {}".format(subject.name))
             return True
         if user.state == "create_task_materials":
             if command == "!commit":
@@ -592,7 +707,7 @@ class BotHandler:
         if user.state == "create_task_subject" and command == "!subject" and len(params) == 1:
             task = service.create_task(params[0], data["name"], data.get("material_ids", []))
             service.set_state(user)
-            self._admin_menu(user_id, "Задание создано: {}".format(task.name))
+            self._admin_menu(service, user_id, "Задание создано: {}".format(task.name))
             return True
         if user.state == "create_task_subject" and command == "!subject" and not params:
             subjects = service.subjects()
@@ -623,12 +738,13 @@ class BotHandler:
                 return True
             assignment = service.assign_task(data["group_code"], data["task_id"], due_at)
             service.set_state(user)
-            self._admin_menu(user_id, "Задание назначено группе {}.".format(assignment.group_code))
+            self._admin_menu(service, user_id, "Задание назначено группе {}.".format(assignment.group_code))
             return True
         if user.state == "set_due_date" and command == "!skip_due_date":
             assignment = service.assign_task(data["group_code"], data["task_id"])
             service.set_state(user)
             self._admin_menu(
+                service,
                 user_id,
                 "Задание назначено группе {} без срока сдачи.".format(
                     assignment.group_code
@@ -879,13 +995,18 @@ class BotHandler:
     def _menu(self, user_id, text):
         self.transport.send(user_id, text, [[button("Выбрать предмет", "!subjects")]])
 
-    def _admin_menu(self, user_id, text):
+    def _admin_menu(self, service, user_id, text):
+        review_color = (
+            "negative"
+            if service.has_submissions_to_review()
+            else "positive"
+        )
         self.transport.send(
             user_id,
             text,
             [
-                [button("Добавить задание", "!create_task", "positive")],
-                [button("Проверить задание", "!subjects", "positive")],
+                [button("Добавить задание", "!create_task", "primary")],
+                [button("Проверить задание", "!subjects", review_color)],
                 [button("Управление", "!control")],
             ],
             inline=False,

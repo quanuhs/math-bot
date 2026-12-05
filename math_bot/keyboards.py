@@ -24,10 +24,20 @@ def list_keyboard(
     id_key="id",
     page_size=8,
     page_action=None,
+    color_key=None,
 ):
     start = max(0, page) * page_size
     page_items = items[start : start + page_size]
-    rows = [[button(item[label_key], "{} {}".format(action_prefix, item[id_key]))] for item in page_items]
+    rows = [
+        [
+            button(
+                item[label_key],
+                "{} {}".format(action_prefix, item[id_key]),
+                item.get(color_key, "primary") if color_key else "primary",
+            )
+        ]
+        for item in page_items
+    ]
     navigation = []
     navigation_action = page_action or action_prefix
     if page > 0:

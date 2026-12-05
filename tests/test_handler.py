@@ -89,17 +89,94 @@ class BotHandlerTests(unittest.TestCase):
         control = self.transport.messages[-1]
         self.assertEqual(
             {
-                "!create_group",
-                "!create_subject",
-                "!create_task",
                 "!control_group",
-                "!esubject",
+                "!control_subject",
+                "!control_tasks",
             },
             {button.action for row in control["buttons"] for button in row if button.action != "!menu"},
         )
         self.send(1, "!preview")
         with self.session_factory() as session:
             self.assertEqual("", session.get(User, 1).state)
+
+    def test_management_lists_prioritize_add_and_mark_pending_reviews(self):
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.create_group("class-a", "secret")
+            for index in range(8):
+                service.create_group("zz-group-{}".format(index), "secret")
+            service.ensure_user(1, is_admin=True)
+            service.register(42, "class-a", "secret")
+            subject = service.create_subject("Algebra")
+            for index in range(8):
+                service.create_subject("Subject {}".format(index))
+            service.add_subject_to_group("class-a", subject.id)
+            task = service.create_task(subject.id, "Exercises", [])
+            for index in range(8):
+                service.create_task(subject.id, "Extra {}".format(index), [])
+            assignment = service.assign_task("class-a", task.id)
+            service.submit_files(service.user(42), assignment.id, ["501"])
+            assignment_id = assignment.id
+            task_id = task.id
+            subject_id = subject.id
+
+        self.send(1)
+        admin_menu = self.transport.messages[-1]["buttons"]
+        self.assertEqual("primary", admin_menu[0][0].color)
+        self.assertEqual("negative", admin_menu[1][0].color)
+
+        self.send(1, "!control_group")
+        groups = self.transport.messages[-1]["buttons"]
+        self.assertEqual("Добавить группу", groups[0][0].label)
+        self.assertEqual("primary", groups[0][0].color)
+        self.assertEqual("negative", next(row[0].color for row in groups if row[0].action == "!control_group class-a"))
+        self.assertIn("!control_group-goto_1", {button.action for row in groups for button in row})
+        self.assertEqual("!menu", groups[-1][0].action)
+
+        self.send(1, "!control_subject")
+        subjects = self.transport.messages[-1]["buttons"]
+        self.assertEqual("Добавить предмет", subjects[0][0].label)
+        self.assertIn("!control_subject-goto_1", {button.action for row in subjects for button in row})
+        self.assertEqual("!menu", subjects[-1][0].action)
+
+        self.send(1, "!control_tasks")
+        tasks = self.transport.messages[-1]["buttons"]
+        self.assertEqual("Добавить задание", tasks[0][0].label)
+        task_button = next(
+            button
+            for row in tasks
+            for button in row
+            if button.action == "!control_task {} {}".format(subject_id, task_id)
+        )
+        self.assertEqual("negative", task_button.color)
+        self.assertIn("!control_tasks-goto_1", {button.action for row in tasks for button in row})
+        self.assertEqual("!menu", tasks[-1][0].action)
+
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.review_submission(42, assignment_id, 2)
+        self.send(1, "!menu")
+        self.assertEqual("positive", self.transport.messages[-1]["buttons"][1][0].color)
+        self.send(1, "!control_group")
+        self.assertEqual(
+            "primary",
+            next(
+                button.color
+                for row in self.transport.messages[-1]["buttons"]
+                for button in row
+                if button.action == "!control_group class-a"
+            ),
+        )
+        self.send(1, "!control_tasks")
+        self.assertEqual(
+            "primary",
+            next(
+                button.color
+                for row in self.transport.messages[-1]["buttons"]
+                for button in row
+                if button.action == "!control_task {} {}".format(subject_id, task_id)
+            ),
+        )
 
     def test_admin_can_assign_task_without_deadline_and_preview_student_view(self):
         with self.session_factory.begin() as session:

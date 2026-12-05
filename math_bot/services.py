@@ -177,6 +177,13 @@ class ClassroomService:
             )
         )
 
+    def tasks(self):
+        return list(
+            self.session.scalars(
+                select(Task).options(joinedload(Task.subject)).order_by(Task.subject_id, Task.id)
+            )
+        )
+
     def assignments_for_user(self, user, subject_id=None):
         if user.group_code is None:
             return []
@@ -222,6 +229,20 @@ class ClassroomService:
                 Submission.assignment_id == int(assignment_id),
             )
         )
+
+    def has_submissions_to_review(self, group_code=None, task_id=None, assignment_id=None):
+        statement = (
+            select(Submission.id)
+            .join(Assignment, Submission.assignment_id == Assignment.id)
+            .where(Submission.status == 1)
+        )
+        if group_code is not None:
+            statement = statement.where(Assignment.group_code == group_code)
+        if task_id is not None:
+            statement = statement.where(Assignment.task_id == int(task_id))
+        if assignment_id is not None:
+            statement = statement.where(Assignment.id == int(assignment_id))
+        return self.session.scalar(statement.limit(1)) is not None
 
     def submit_files(self, user, assignment_id, file_ids):
         assignment = self._assignment(assignment_id)
