@@ -121,7 +121,8 @@ left untouched. Group passwords are stored as salted PBKDF2 hashes.
 - Subject and assignment creation, group enrollment, and due-date assignment.
 - Student assignment materials and VK-message-based submissions.
 - Administrator review and acceptance/rejection of submissions.
-- Persistent administrator shortcuts and assignment previews in the student view.
+- Persistent administrator shortcuts and assignment previews in the student view,
+  including a test submission flow that does not save or send a real submission.
 - Optional assignment deadlines.
 - Persistent conversation state for multi-step admin and student actions.
 

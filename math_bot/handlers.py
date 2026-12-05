@@ -85,10 +85,15 @@ class BotHandler:
                     self.transport.send(user.platform_user_id, "Сообщение принято.", forward_ids=[message_id])
                 else:
                     self.transport.send(user.platform_user_id, "Не удалось получить id сообщения. Отправьте его ещё раз.")
+            else:
+                self._menu(user.platform_user_id, "Выберите действие в меню.")
             return
 
         if command == "!subjects":
             subjects = service.subjects_for_user(user)
+            if not subjects:
+                self._send_empty_list(user.platform_user_id, "У вас пока нет доступных предметов.")
+                return
             items = [{"id": item.id, "name": item.name} for item in subjects]
             self.transport.send(
                 user.platform_user_id,
@@ -97,6 +102,12 @@ class BotHandler:
             )
         elif command == "!subject" and len(params) == 1:
             assignments = service.assignments_for_user(user, params[0])
+            if not assignments:
+                self._send_empty_list(
+                    user.platform_user_id,
+                    "По этому предмету пока нет заданий.",
+                )
+                return
             items = [
                 {"id": item.id, "name": "{} · {}".format(item.task.name, self._due_text(item.due_at))}
                 for item in assignments
@@ -133,6 +144,8 @@ class BotHandler:
             session = service.session
             session.delete(user)
             self.transport.send(user.platform_user_id, "Профиль удалён.")
+        else:
+            self._menu(user.platform_user_id, "Неизвестная команда. Вот ваше меню.")
 
     def _show_student_assignment(self, service, user, assignment_id):
         assignment = service.assignment(assignment_id)
@@ -188,11 +201,15 @@ class BotHandler:
                 "!create_task",
                 "!control",
                 "!control_group",
+                "!preview_assignment",
             }:
                 service.set_state(user)
 
         if command == "!subjects":
             subjects = service.subjects()
+            if not subjects:
+                self._send_empty_list(user_id, "Пока нет предметов для проверки.")
+                return
             items = [{"id": subject.id, "name": subject.name} for subject in subjects]
             self.transport.send(
                 user_id,
@@ -201,6 +218,12 @@ class BotHandler:
             )
         elif command == "!subject" and len(params) == 1:
             groups = service.groups_for_subject(params[0])
+            if not groups:
+                self._send_empty_list(
+                    user_id,
+                    "По этому предмету пока нет групп.",
+                )
+                return
             items = [{"id": group.code, "name": group.code} for group in groups]
             self.transport.send(
                 user_id,
@@ -214,6 +237,12 @@ class BotHandler:
             )
         elif command == "!group" and len(params) == 2:
             students = service.students_for_group(params[1])
+            if not students:
+                self._send_empty_list(
+                    user_id,
+                    "В группе {} пока нет студентов.".format(params[1]),
+                )
+                return
             items = [
                 {"id": student.platform_user_id, "name": "ID {}".format(student.platform_user_id)}
                 for student in students
@@ -233,6 +262,12 @@ class BotHandler:
             if student is None or student.group_code != params[1]:
                 raise ValueError("Студент не найден в этой группе.")
             assignments = service.assignments_for_user(student, params[0])
+            if not assignments:
+                self._send_empty_list(
+                    user_id,
+                    "У этого студента пока нет заданий по предмету.",
+                )
+                return
             items = [
                 {"id": item.id, "name": "{} · {}".format(item.task.name, STATUS_TEXT.get(
                     (service.submission(student, item.id) or _EmptySubmission()).status, STATUS_TEXT[0]
@@ -253,6 +288,9 @@ class BotHandler:
             self._show_review(service, user_id, int(params[0]), int(params[2]))
         elif command == "!preview":
             groups = service.groups()
+            if not groups:
+                self._send_empty_list(user_id, "Пока нет групп для предпросмотра.")
+                return
             items = [{"id": group.code, "name": group.code} for group in groups]
             self.transport.send(
                 user_id,
@@ -261,6 +299,12 @@ class BotHandler:
             )
         elif command == "!preview_group" and len(params) == 1:
             assignments = service.assignments_for_group(params[0])
+            if not assignments:
+                self._send_empty_list(
+                    user_id,
+                    "В группе {} пока нет назначенных заданий.".format(params[0]),
+                )
+                return
             items = [
                 {
                     "id": assignment.id,
@@ -294,14 +338,26 @@ class BotHandler:
             self.transport.send(
                 user_id,
                 text,
-                [[
-                    button(
-                        "Назад к заданиям группы",
-                        "!preview_group {}".format(assignment.group_code),
-                        "negative",
-                    )
-                ]],
+                [
+                    [button("Отправить решение (тест)", "!preview_send {}".format(assignment.id), "positive")],
+                    [button("Назад к заданиям группы", "!preview_group {}".format(assignment.group_code), "negative")],
+                ],
                 forward_ids=json.loads(assignment.task.material_ids or "[]") or None,
+            )
+        elif command == "!preview_send" and len(params) == 1:
+            assignment = service.assignment(params[0])
+            service.set_state(
+                user,
+                "preview_submitting",
+                {"assignment_id": assignment.id, "file_ids": []},
+            )
+            self.transport.send(
+                user_id,
+                "Тестовый режим: отправьте сообщения с решением и нажмите «Завершить тестовую отправку». Ничего не попадёт на проверку.",
+                [[
+                    button("Завершить тестовую отправку", "!preview_commit", "positive"),
+                    button("Отмена", "!preview_assignment {}".format(assignment.id), "negative"),
+                ]],
             )
         elif command in ("!accept", "!decline") and len(params) == 2:
             status = 2 if command == "!accept" else 0
@@ -348,6 +404,9 @@ class BotHandler:
                 self._group_controls(service, user_id, params[0])
             else:
                 groups = service.groups()
+                if not groups:
+                    self._send_empty_list(user_id, "Пока нет групп для управления.")
+                    return
                 items = [{"id": group.code, "name": group.code} for group in groups]
                 self.transport.send(
                     user_id,
@@ -363,6 +422,12 @@ class BotHandler:
         elif command == "!esubject":
             if params:
                 tasks = service.tasks_for_subject(params[0])
+                if not tasks:
+                    self._send_empty_list(
+                        user_id,
+                        "По этому предмету пока нет заданий.",
+                    )
+                    return
                 items = [{"id": task.id, "name": task.name} for task in tasks]
                 self.transport.send(
                     user_id,
@@ -375,7 +440,11 @@ class BotHandler:
                     ),
                 )
             else:
-                items = [{"id": subject.id, "name": subject.name} for subject in service.subjects()]
+                subjects = service.subjects()
+                if not subjects:
+                    self._send_empty_list(user_id, "Пока нет предметов для управления.")
+                    return
+                items = [{"id": subject.id, "name": subject.name} for subject in subjects]
                 self.transport.send(
                     user_id,
                     "Предметы:",
@@ -394,6 +463,8 @@ class BotHandler:
             self.transport.send(user_id, "Профиль удалён.")
         elif command == "!test" and params:
             self.transport.send(user_id, str(self._parse_due_date(" ".join(params))))
+        else:
+            self._admin_menu(user_id, "Неизвестная команда. Вот меню администратора.")
 
     def _handle_admin_state(self, service, user, message, text, command, params, page):
         data = service.state_data(user)
@@ -459,6 +530,12 @@ class BotHandler:
             return True
         if user.state == "create_task_subject" and command == "!subject" and not params:
             subjects = service.subjects()
+            if not subjects:
+                self._send_empty_list(
+                    user_id,
+                    "Сначала создайте предмет, затем добавьте задание.",
+                )
+                return True
             items = [{"id": subject.id, "name": subject.name} for subject in subjects]
             self.transport.send(
                 user_id,
@@ -492,6 +569,67 @@ class BotHandler:
                 ),
             )
             return True
+        if user.state == "preview_submitting":
+            if command == "!preview_commit":
+                file_ids = data.get("file_ids", [])
+                if not file_ids:
+                    self.transport.send(
+                        user_id,
+                        "Сначала отправьте хотя бы одно сообщение с решением.",
+                        [[
+                            button(
+                                "Завершить тестовую отправку",
+                                "!preview_commit",
+                                "positive",
+                            ),
+                            button(
+                                "Отмена",
+                                "!preview_assignment {}".format(data["assignment_id"]),
+                                "negative",
+                            ),
+                        ]],
+                    )
+                    return True
+                service.set_state(user)
+                self.transport.send(
+                    user_id,
+                    "Тестовая отправка завершена. Решение не сохранено и не отправлено на проверку.",
+                    [[
+                        button(
+                            "Вернуться к заданию",
+                            "!preview_assignment {}".format(data["assignment_id"]),
+                        )
+                    ]],
+                    forward_ids=file_ids,
+                )
+                return True
+            if not command:
+                message_id = message.get("message_id")
+                if message_id is None:
+                    self.transport.send(
+                        user_id,
+                        "Не удалось получить id сообщения. Отправьте его ещё раз.",
+                    )
+                else:
+                    data.setdefault("file_ids", []).append(str(message_id))
+                    service.set_state(user, user.state, data)
+                    self.transport.send(
+                        user_id,
+                        "Сообщение добавлено в тестовую отправку.",
+                        [[
+                            button(
+                                "Завершить тестовую отправку",
+                                "!preview_commit",
+                                "positive",
+                            ),
+                            button(
+                                "Отмена",
+                                "!preview_assignment {}".format(data["assignment_id"]),
+                                "negative",
+                            ),
+                        ]],
+                    )
+                return True
         return False
 
     def _group_controls(self, service, user_id, group_code):
@@ -529,6 +667,14 @@ class BotHandler:
             return
         current_ids = {subject.id for subject in service.subjects_for_group(group_code)}
         subjects = [subject for subject in service.subjects() if (subject.id in current_ids) == assigned]
+        if not subjects:
+            self._send_empty_list(
+                user_id,
+                "В этой группе нет предметов для удаления."
+                if assigned
+                else "Нет предметов, которые можно добавить в эту группу.",
+            )
+            return
         items = [{"id": subject.id, "name": subject.name} for subject in subjects]
         prefix = "{} {}".format(command, group_code)
         self.transport.send(
@@ -560,12 +706,24 @@ class BotHandler:
             return
         if remove:
             assignments = service.assignments_for_group(group_code)
+            if not assignments:
+                self._send_empty_list(
+                    user.platform_user_id,
+                    "В этой группе пока нет заданий для снятия.",
+                )
+                return
             items = [
                 {"id": assignment.task.id, "name": assignment.task.name}
                 for assignment in assignments
             ]
         else:
             tasks = service.tasks_available_to_group(group_code)
+            if not tasks:
+                self._send_empty_list(
+                    user.platform_user_id,
+                    "Для этой группы пока нет доступных заданий.",
+                )
+                return
             items = [{"id": task.id, "name": task.name} for task in tasks]
         self.transport.send(
             user.platform_user_id,
@@ -667,6 +825,13 @@ class BotHandler:
                  button("Управление", "!control")],
             ],
             inline=False,
+        )
+
+    def _send_empty_list(self, user_id, text):
+        self.transport.send(
+            user_id,
+            text,
+            [[button("В меню", "!menu", "negative")]],
         )
 
 

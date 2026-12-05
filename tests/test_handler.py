@@ -121,6 +121,60 @@ class BotHandlerTests(unittest.TestCase):
         self.assertIn("Срок выполнения: без срока", preview["text"])
         self.assertEqual(["501"], preview["forward_ids"])
 
+    def test_preview_submission_is_simulated_and_not_saved(self):
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.create_group("class-a", "secret")
+            service.ensure_user(1, is_admin=True)
+            subject = service.create_subject("Algebra")
+            service.add_subject_to_group("class-a", subject.id)
+            task = service.create_task(subject.id, "Exercises", [])
+            assignment = service.assign_task("class-a", task.id)
+            assignment_id = assignment.id
+
+        self.send(1, "!preview_send {}".format(assignment_id))
+        self.send(1, message_id=900)
+        self.send(1, "!preview_commit")
+
+        result = self.transport.messages[-1]
+        self.assertIn("не сохранено", result["text"])
+        self.assertEqual(["900"], result["forward_ids"])
+        with self.session_factory() as session:
+            service = ClassroomService(session)
+            self.assertIsNone(service.submission(service.user(1), assignment_id))
+            self.assertEqual("", service.user(1).state)
+
+    def test_empty_lists_explain_why_they_are_empty(self):
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.create_group("class-a", "secret")
+            service.ensure_user(1, is_admin=True)
+            service.create_subject("Algebra")
+
+        self.send(1, "!subject 1")
+        self.assertIn("пока нет групп", self.transport.messages[-1]["text"])
+        self.assertTrue(self.transport.messages[-1]["buttons"])
+
+        self.send(1, "!preview_group class-a")
+        self.assertIn("пока нет назначенных заданий", self.transport.messages[-1]["text"])
+
+    def test_unknown_commands_show_the_correct_menu(self):
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.create_group("class-a", "secret")
+            service.register(42, "class-a", "secret")
+        self.send(1)
+        self.send(1, "!not_a_command")
+        self.assertIn("Неизвестная команда", self.transport.messages[-1]["text"])
+        self.assertFalse(self.transport.messages[-1]["inline"])
+
+        self.send(42, "привет")
+        self.assertIn("меню", self.transport.messages[-1]["text"].lower())
+
+        self.send(42, "!not_a_command")
+        self.assertIn("Неизвестная команда", self.transport.messages[-1]["text"])
+        self.assertTrue(self.transport.messages[-1]["buttons"])
+
     def test_registration_command_uses_group_password(self):
         self.send(1)
         self.send(1, "!create_group")
