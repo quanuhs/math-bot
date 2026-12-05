@@ -1,1 +1,1 @@
-worker: python math_bot_vk.py
+worker: python -m math_bot.main

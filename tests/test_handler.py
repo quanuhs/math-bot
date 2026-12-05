@@ -1,0 +1,124 @@
+import json
+import unittest
+from datetime import datetime
+
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+
+from math_bot.handlers import BotHandler
+from math_bot.models import Base, ClassGroup, Subject, Task, User
+from math_bot.services import ClassroomService
+
+
+class FakeTransport:
+    def __init__(self):
+        self.messages = []
+
+    def send(self, user_id, text, buttons=None, forward_ids=None):
+        self.messages.append(
+            {
+                "user_id": user_id,
+                "text": text,
+                "buttons": buttons,
+                "forward_ids": forward_ids,
+            }
+        )
+
+
+class BotHandlerTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine("sqlite:///:memory:", future=True)
+        Base.metadata.create_all(self.engine)
+        self.session_factory = sessionmaker(bind=self.engine, expire_on_commit=False, future=True)
+        self.transport = FakeTransport()
+        self.handler = BotHandler(self.session_factory, self.transport, [1])
+
+    def tearDown(self):
+        self.engine.dispose()
+
+    def send(self, user_id, text="", message_id=None):
+        self.handler.handle({"user_id": user_id, "text": text, "message_id": message_id})
+
+    def test_admin_creation_flow_persists_task_materials(self):
+        self.send(1)
+        self.send(1, "!create_group")
+        self.send(1, "class-a")
+        self.send(1, "group-password")
+        self.send(1, "!create_subject")
+        self.send(1, "Algebra")
+        self.send(1, "!create_task")
+        self.send(1, message_id=501)
+        self.send(1, "!commit")
+        self.send(1, "Practice sheet")
+        self.send(1, "!subject 1")
+
+        with self.session_factory() as session:
+            group = session.get(ClassGroup, "class-a")
+            subject = session.scalar(select(Subject).where(Subject.name == "Algebra"))
+            task = session.scalar(select(Task).where(Task.name == "Practice sheet"))
+            admin = session.get(User, 1)
+
+            self.assertIsNotNone(group)
+            self.assertTrue(admin.is_admin)
+            self.assertIsNotNone(subject)
+            self.assertEqual(["501"], json.loads(task.material_ids))
+        self.assertFalse(any("ошибка" in item["text"].lower() for item in self.transport.messages))
+
+    def test_registration_command_uses_group_password(self):
+        self.send(1)
+        self.send(1, "!create_group")
+        self.send(1, "class-a")
+        self.send(1, "group-password")
+        self.send(2, "!register class-a group-password")
+
+        with self.session_factory() as session:
+            student = session.get(User, 2)
+            self.assertEqual("class-a", student.group_code)
+        self.assertIn("Добро пожаловать!", self.transport.messages[-1]["text"])
+
+    def test_student_subject_and_submission_commands_use_platform_identity(self):
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.create_group("class-a", "secret")
+            service.register(42, "class-a", "secret")
+            subject = service.create_subject("Algebra")
+            service.add_subject_to_group("class-a", subject.id)
+            task = service.create_task(subject.id, "Exercises", [])
+            assignment = service.assign_task(
+                "class-a", task.id, datetime(2026, 12, 31, 23, 59)
+            )
+            subject_id = subject.id
+            assignment_id = assignment.id
+
+        self.send(42, "!subject {}".format(subject_id))
+        self.assertEqual("Задания по предмету:", self.transport.messages[-1]["text"])
+        self.assertEqual(42, self.transport.messages[-1]["user_id"])
+
+        self.send(42, "!send {}".format(assignment_id))
+        self.assertIn("Отправляйте сообщения с решением", self.transport.messages[-1]["text"])
+        self.assertEqual(42, self.transport.messages[-1]["user_id"])
+
+    def test_admin_review_loads_submission_by_platform_user(self):
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.create_group("class-a", "secret")
+            service.ensure_user(1, is_admin=True)
+            service.register(42, "class-a", "secret")
+            subject = service.create_subject("Algebra")
+            service.add_subject_to_group("class-a", subject.id)
+            task = service.create_task(subject.id, "Exercises", [])
+            assignment = service.assign_task(
+                "class-a", task.id, datetime(2026, 12, 31, 23, 59)
+            )
+            service.submit_files(service.user(42), assignment.id, ["501"])
+            subject_id = subject.id
+            assignment_id = assignment.id
+
+        self.send(1, "!review 42 {} {}".format(subject_id, assignment_id))
+
+        self.assertIn("Студент vk 42", self.transport.messages[-1]["text"])
+        self.assertEqual(["501"], self.transport.messages[-1]["forward_ids"])
+
+
+if __name__ == "__main__":
+    unittest.main()

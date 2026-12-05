@@ -1,0 +1,1 @@
+"""Classroom bot application."""

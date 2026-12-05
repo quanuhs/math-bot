@@ -1,0 +1,14 @@
+services:
+  math-bot:
+    build: .
+    restart: unless-stopped
+    environment:
+      VK_TOKEN: ${VK_TOKEN:?Set VK_TOKEN in .env or the environment}
+      VK_GROUP_ID: ${VK_GROUP_ID:?Set VK_GROUP_ID in .env or the environment}
+      ADMIN_IDS: ${ADMIN_IDS:-137155471,570073}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/math_bot.sqlite3}
+    volumes:
+      - classroom-data:/data
+
+volumes:
+  classroom-data:
