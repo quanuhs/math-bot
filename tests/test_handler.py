@@ -257,6 +257,86 @@ class BotHandlerTests(unittest.TestCase):
             ),
         )
 
+    def test_group_subject_screen_can_create_and_then_assign_a_subject(self):
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.create_group("class-a", "secret")
+            service.ensure_user(1, is_admin=True)
+
+        self.send(1, "!sign_subject class-a")
+        empty_screen = self.transport.messages[-1]
+        empty_buttons = {
+            button.action: button
+            for row in empty_screen["buttons"]
+            for button in row
+        }
+        self.assertEqual("primary", empty_buttons["!create_subject_group class-a"].color)
+        self.assertEqual("negative", empty_buttons["!control_group class-a"].color)
+
+        self.send(1, "!create_subject_group class-a")
+        self.send(1, "Algebra")
+        selection = self.transport.messages[-1]
+        self.assertIn("Предмет создан: Algebra", selection["text"])
+        self.assertIn("1. Algebra", selection["text"])
+        subject_button = next(
+            button
+            for row in selection["buttons"]
+            for button in row
+            if button.action.startswith("!sign_subject class-a ")
+        )
+        self.assertEqual("1", subject_button.label)
+        self.assertEqual("positive", subject_button.color)
+
+        self.send(1, subject_button.action)
+        with self.session_factory() as session:
+            self.assertEqual(
+                ["Algebra"],
+                [
+                    subject.name
+                    for subject in ClassroomService(session).subjects_for_group("class-a")
+                ],
+            )
+
+    def test_group_task_selection_uses_numbered_buttons_and_paginates(self):
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.create_group("class-a", "secret")
+            service.ensure_user(1, is_admin=True)
+            subject = service.create_subject("Algebra")
+            service.add_subject_to_group("class-a", subject.id)
+            for index in range(9):
+                service.create_task(subject.id, "Exercise {}".format(index + 1), [])
+
+        self.send(1, "!sign_task class-a")
+        first_page = self.transport.messages[-1]
+        self.assertIn("1. Exercise 1", first_page["text"])
+        self.assertIn("8. Exercise 8", first_page["text"])
+        self.assertNotIn("9. Exercise 9", first_page["text"])
+        self.assertIn(
+            "!sign_task class-a-goto_1",
+            {button.action for row in first_page["buttons"] for button in row},
+        )
+        numbered_buttons = [
+            button
+            for row in first_page["buttons"]
+            for button in row
+            if button.label.isdigit()
+        ]
+        self.assertEqual([str(index) for index in range(1, 9)], [item.label for item in numbered_buttons])
+
+        self.send(1, "!sign_task class-a-goto_1")
+        second_page = self.transport.messages[-1]
+        self.assertIn("1. Exercise 9", second_page["text"])
+        self.assertEqual(
+            ["1"],
+            [
+                button.label
+                for row in second_page["buttons"]
+                for button in row
+                if button.label.isdigit()
+            ],
+        )
+
     def test_admin_can_assign_task_without_deadline_and_preview_student_view(self):
         with self.session_factory.begin() as session:
             service = ClassroomService(session)
@@ -417,7 +497,11 @@ class BotHandlerTests(unittest.TestCase):
             assignment_id = assignment.id
 
         self.send(42, "!subject {}".format(subject_id))
-        self.assertEqual("Задания по предмету:", self.transport.messages[-1]["text"])
+        self.assertIn("1. Exercises", self.transport.messages[-1]["text"])
+        self.assertEqual(
+            "1",
+            self.transport.messages[-1]["buttons"][0][0].label,
+        )
         self.assertEqual(42, self.transport.messages[-1]["user_id"])
 
         self.send(42, "!send {}".format(assignment_id))
