@@ -842,14 +842,20 @@ class BotHandler:
                 return True
             assignment = service.assign_task(data["group_code"], data["task_id"], due_at)
             service.set_state(user)
-            self._admin_menu(service, user_id, "Задание назначено группе {}.".format(assignment.group_code))
+            self._group_controls(
+                service,
+                user_id,
+                assignment.group_code,
+                "Задание назначено группе {}.".format(assignment.group_code),
+            )
             return True
         if user.state == "set_due_date" and command == "!skip_due_date":
             assignment = service.assign_task(data["group_code"], data["task_id"])
             service.set_state(user)
-            self._admin_menu(
+            self._group_controls(
                 service,
                 user_id,
+                assignment.group_code,
                 "Задание назначено группе {} без срока сдачи.".format(
                     assignment.group_code
                 ),
@@ -918,14 +924,17 @@ class BotHandler:
                 return True
         return False
 
-    def _group_controls(self, service, user_id, group_code):
+    def _group_controls(self, service, user_id, group_code, notice=None):
         group = service.group(group_code)
         if group is None:
             raise ValueError("Group not found.")
         subjects_text = ", ".join(subject.name for subject in service.subjects_for_group(group_code)) or "нет"
+        text = "Группа: {}\nПредметы: {}".format(group_code, subjects_text)
+        if notice:
+            text = "{}\n\n{}".format(notice, text)
         self.transport.send(
             user_id,
-            "Группа: {}\nПредметы: {}".format(group_code, subjects_text),
+            text,
             [
                 [button("+ Задание", "!sign_task {}".format(group_code), "primary"),
                  button("- Задание", "!unsign_task {}".format(group_code), "negative")],
@@ -952,7 +961,7 @@ class BotHandler:
             else:
                 service.add_subject_to_group(group_code, subject_id)
                 message = "Предмет добавлен в группу."
-            self.transport.send(user_id, message)
+            self._group_controls(service, user_id, group_code, message)
             return
         current_ids = {subject.id for subject in service.subjects_for_group(group_code)}
         subjects = [subject for subject in service.subjects() if (subject.id in current_ids) == assigned]
@@ -1033,7 +1042,12 @@ class BotHandler:
             task_id = int(params[1])
             if remove:
                 service.remove_assignment(group_code, task_id)
-                self.transport.send(user.platform_user_id, "Задание снято с группы.")
+                self._group_controls(
+                    service,
+                    user.platform_user_id,
+                    group_code,
+                    "Задание снято с группы.",
+                )
             else:
                 service.set_state(user, "set_due_date", {"group_code": group_code, "task_id": task_id})
                 self.transport.send(

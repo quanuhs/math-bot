@@ -288,7 +288,15 @@ class BotHandlerTests(unittest.TestCase):
         self.assertEqual("positive", subject_button.color)
 
         self.send(1, subject_button.action)
+        group_menu = self.transport.messages[-1]
+        self.assertIn("Предмет добавлен в группу.", group_menu["text"])
+        self.assertIn("Группа: class-a", group_menu["text"])
+        self.assertIn(
+            "!sign_task class-a",
+            {button.action for row in group_menu["buttons"] for button in row},
+        )
         with self.session_factory() as session:
+            subject_id = session.scalar(select(Subject.id).where(Subject.name == "Algebra"))
             self.assertEqual(
                 ["Algebra"],
                 [
@@ -296,6 +304,11 @@ class BotHandlerTests(unittest.TestCase):
                     for subject in ClassroomService(session).subjects_for_group("class-a")
                 ],
             )
+
+        self.send(1, "!unsign_subject class-a {}".format(subject_id))
+        group_menu = self.transport.messages[-1]
+        self.assertIn("Предмет удалён из группы.", group_menu["text"])
+        self.assertIn("Группа: class-a", group_menu["text"])
 
     def test_group_task_selection_uses_numbered_buttons_and_paginates(self):
         with self.session_factory.begin() as session:
@@ -350,6 +363,9 @@ class BotHandlerTests(unittest.TestCase):
         self.send(1, "!sign_task class-a")
         self.send(1, "!sign_task class-a {}".format(task_id))
         self.send(1, "!skip_due_date")
+        group_menu = self.transport.messages[-1]
+        self.assertIn("Задание назначено группе class-a без срока сдачи.", group_menu["text"])
+        self.assertIn("Группа: class-a", group_menu["text"])
 
         with self.session_factory() as session:
             service = ClassroomService(session)
@@ -365,6 +381,18 @@ class BotHandlerTests(unittest.TestCase):
         self.assertIn("Предпросмотр для группы: class-a", preview["text"])
         self.assertIn("Срок выполнения: без срока", preview["text"])
         self.assertEqual(["501"], preview["forward_ids"])
+
+        self.send(1, "!unsign_task class-a")
+        task_button = next(
+            button
+            for row in self.transport.messages[-1]["buttons"]
+            for button in row
+            if button.label == "1"
+        )
+        self.send(1, task_button.action)
+        group_menu = self.transport.messages[-1]
+        self.assertIn("Задание снято с группы.", group_menu["text"])
+        self.assertIn("Группа: class-a", group_menu["text"])
 
     def test_preview_submission_is_simulated_and_not_saved(self):
         with self.session_factory.begin() as session:
