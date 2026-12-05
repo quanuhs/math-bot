@@ -71,11 +71,8 @@ class BotHandlerTests(unittest.TestCase):
         self.assertFalse(menu["inline"])
         self.assertEqual(
             {
-                "!subjects",
-                "!preview",
-                "!create_subject",
                 "!create_task",
-                "!control_group",
+                "!subjects",
                 "!control",
             },
             {button.action for row in menu["buttons"] for button in row},
@@ -88,6 +85,18 @@ class BotHandlerTests(unittest.TestCase):
             self.transport.messages[-1]["buttons"][0][0].action,
         )
         self.assertIn("завершить загрузку", self.transport.messages[-1]["text"].lower())
+        self.send(1, "!control")
+        control = self.transport.messages[-1]
+        self.assertEqual(
+            {
+                "!create_group",
+                "!create_subject",
+                "!create_task",
+                "!control_group",
+                "!esubject",
+            },
+            {button.action for row in control["buttons"] for button in row if button.action != "!menu"},
+        )
         self.send(1, "!preview")
         with self.session_factory() as session:
             self.assertEqual("", session.get(User, 1).state)

@@ -397,7 +397,14 @@ class BotHandler:
             self.transport.send(
                 user_id,
                 "Панель управления:",
-                [[button("Группы", "!control_group")], [button("Предметы и задания", "!esubject")], [button("Назад", "!menu", "negative")]],
+                [
+                    [button("Добавить группу", "!create_group"),
+                     button("Добавить предмет", "!create_subject")],
+                    [button("Добавить задание", "!create_task")],
+                    [button("Группы", "!control_group"),
+                     button("Предметы и задания", "!esubject")],
+                    [button("Назад", "!menu", "negative")],
+                ],
             )
         elif command == "!control_group":
             if len(params) == 1:
@@ -877,12 +884,9 @@ class BotHandler:
             user_id,
             text,
             [
-                [button("Проверить задания", "!subjects", "positive"),
-                 button("Как видит студент", "!preview")],
-                [button("Добавить предмет", "!create_subject"),
-                 button("Добавить задание", "!create_task")],
-                [button("Назначить задание", "!control_group"),
-                 button("Управление", "!control")],
+                [button("Добавить задание", "!create_task", "positive")],
+                [button("Проверить задание", "!subjects", "positive")],
+                [button("Управление", "!control")],
             ],
             inline=False,
         )
