@@ -129,6 +129,22 @@ class ClassroomService:
         if subject in group.subjects:
             group.subjects.remove(subject)
 
+    def delete_group(self, group_code):
+        group = self._group(group_code)
+        code = group.code
+        for user in list(group.users):
+            user.group_code = None
+            user.state = ""
+            user.state_data = "{}"
+        self.session.delete(group)
+        return code
+
+    def delete_subject(self, subject_id):
+        subject = self._subject(subject_id)
+        name = subject.name
+        self.session.delete(subject)
+        return name
+
     def subjects_for_user(self, user):
         if user.is_admin:
             return list(self.session.scalars(select(Subject).order_by(Subject.name)))
@@ -238,6 +254,9 @@ class ClassroomService:
         if task is None:
             raise ValueError("Task not found.")
         return task
+
+    def subject(self, subject_id):
+        return self._subject(subject_id)
 
     def assignment(self, assignment_id):
         return self._assignment(assignment_id)

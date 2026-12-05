@@ -413,6 +413,58 @@ class BotHandler:
                     "Все группы:",
                     list_keyboard(items, "!control_group", page, page_action="!control_group"),
                 )
+        elif command == "!delete_group":
+            if len(params) == 1:
+                code = params[0]
+                if service.group(code) is None:
+                    raise ValueError("Group not found.")
+                self.transport.send(
+                    user_id,
+                    "Удалить группу {}? Все её назначения будут удалены, а студенты будут отвязаны от группы.".format(code),
+                    [
+                        [button("Да, удалить группу", "!confirm_delete_group {}".format(code), "negative")],
+                        [button("Отмена", "!control_group {}".format(code), "positive")],
+                    ],
+                )
+            else:
+                groups = service.groups()
+                if not groups:
+                    self._send_empty_list(user_id, "Пока нет групп для удаления.")
+                    return
+                items = [{"id": group.code, "name": group.code} for group in groups]
+                self.transport.send(
+                    user_id,
+                    "Выберите группу для удаления:",
+                    list_keyboard(items, "!delete_group", page, page_action="!delete_group"),
+                )
+        elif command == "!confirm_delete_group" and len(params) == 1:
+            code = service.delete_group(params[0])
+            self._admin_menu(user_id, "Группа удалена: {}".format(code))
+        elif command == "!delete_subject":
+            if len(params) == 1:
+                subject = service.subject(params[0])
+                self.transport.send(
+                    user_id,
+                    "Удалить предмет «{}»? Вместе с предметом будут удалены все его задания и назначения.".format(subject.name),
+                    [
+                        [button("Да, удалить предмет", "!confirm_delete_subject {}".format(subject.id), "negative")],
+                        [button("Отмена", "!esubject {}".format(subject.id), "positive")],
+                    ],
+                )
+            else:
+                subjects = service.subjects()
+                if not subjects:
+                    self._send_empty_list(user_id, "Пока нет предметов для удаления.")
+                    return
+                items = [{"id": subject.id, "name": subject.name} for subject in subjects]
+                self.transport.send(
+                    user_id,
+                    "Выберите предмет для удаления:",
+                    list_keyboard(items, "!delete_subject", page, page_action="!delete_subject"),
+                )
+        elif command == "!confirm_delete_subject" and len(params) == 1:
+            name = service.delete_subject(params[0])
+            self._admin_menu(user_id, "Предмет удалён: {}".format(name))
         elif command == "!sign_subject" and params:
             self._manage_group_subjects(service, user_id, command, params, page)
         elif command == "!unsign_subject" and params:
@@ -423,21 +475,27 @@ class BotHandler:
             if params:
                 tasks = service.tasks_for_subject(params[0])
                 if not tasks:
-                    self._send_empty_list(
+                    subject = service.subject(params[0])
+                    self.transport.send(
                         user_id,
-                        "По этому предмету пока нет заданий.",
+                        "По предмету «{}» пока нет заданий.".format(subject.name),
+                        [[button("Удалить предмет", "!delete_subject {}".format(subject.id), "negative")],
+                         [button("В меню", "!menu", "negative")]],
                     )
                     return
                 items = [{"id": task.id, "name": task.name} for task in tasks]
+                subject = service.subject(params[0])
+                keyboard = list_keyboard(
+                    items,
+                    "!control_task {}".format(params[0]),
+                    page,
+                    page_action="!esubject {}".format(params[0]),
+                )
+                keyboard.append([button("Удалить предмет", "!delete_subject {}".format(subject.id), "negative")])
                 self.transport.send(
                     user_id,
                     "Задания:",
-                    list_keyboard(
-                        items,
-                        "!control_task {}".format(params[0]),
-                        page,
-                        page_action="!esubject {}".format(params[0]),
-                    ),
+                    keyboard,
                 )
             else:
                 subjects = service.subjects()
@@ -455,7 +513,8 @@ class BotHandler:
             self.transport.send(
                 user_id,
                 "{} · {}".format(task.subject.name, task.name),
-                [[button("Назначить группе", "!control_group")]],
+                [[button("Назначить группе", "!control_group")],
+                 [button("Удалить предмет", "!delete_subject {}".format(task.subject_id), "negative")]],
                 forward_ids=json.loads(task.material_ids or "[]") or None,
             )
         elif command == "!delete":
@@ -645,6 +704,7 @@ class BotHandler:
                  button("- Задание", "!unsign_task {}".format(group_code), "negative")],
                 [button("+ Предмет", "!sign_subject {}".format(group_code)),
                  button("- Предмет", "!unsign_subject {}".format(group_code), "negative")],
+                [button("Удалить группу", "!delete_group {}".format(group_code), "negative")],
                 [button("Назад", "!control_group", "negative")],
             ],
         )

@@ -158,6 +158,56 @@ class BotHandlerTests(unittest.TestCase):
         self.send(1, "!preview_group class-a")
         self.assertIn("пока нет назначенных заданий", self.transport.messages[-1]["text"])
 
+    def test_admin_delete_group_requires_confirmation_and_detaches_users(self):
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.create_group("class-a", "secret")
+            service.ensure_user(1, is_admin=True)
+            service.register(42, "class-a", "secret")
+
+        self.send(1, "!delete_group class-a")
+        confirmation = self.transport.messages[-1]
+        self.assertIn("Удалить группу", confirmation["text"])
+        self.assertIn(
+            "!confirm_delete_group class-a",
+            {button.action for row in confirmation["buttons"] for button in row},
+        )
+
+        self.send(1, "!confirm_delete_group class-a")
+
+        with self.session_factory() as session:
+            self.assertIsNone(session.get(ClassGroup, "class-a"))
+            student = session.scalar(
+                select(User).where(User.platform == "vk", User.platform_user_id == 42)
+            )
+            self.assertIsNotNone(student)
+            self.assertIsNone(student.group_code)
+
+    def test_admin_delete_subject_requires_confirmation_and_removes_related_objects(self):
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.ensure_user(1, is_admin=True)
+            service.create_group("class-a", "secret")
+            subject = service.create_subject("Algebra")
+            service.add_subject_to_group("class-a", subject.id)
+            task = service.create_task(subject.id, "Exercises", [])
+            service.assign_task("class-a", task.id)
+            subject_id = subject.id
+
+        self.send(1, "!delete_subject {}".format(subject_id))
+        confirmation = self.transport.messages[-1]
+        self.assertIn("Удалить предмет", confirmation["text"])
+        self.assertIn(
+            "!confirm_delete_subject {}".format(subject_id),
+            {button.action for row in confirmation["buttons"] for button in row},
+        )
+
+        self.send(1, "!confirm_delete_subject {}".format(subject_id))
+
+        with self.session_factory() as session:
+            self.assertIsNone(session.get(Subject, subject_id))
+            self.assertIsNone(session.scalar(select(Task).where(Task.subject_id == subject_id)))
+
     def test_unknown_commands_show_the_correct_menu(self):
         with self.session_factory.begin() as session:
             service = ClassroomService(session)
