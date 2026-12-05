@@ -179,6 +179,17 @@ class BotHandler:
         if user.state:
             if self._handle_admin_state(service, user, message, text, command, params, page):
                 return
+            if command in {
+                "!subjects",
+                "!preview",
+                "!create",
+                "!create_group",
+                "!create_subject",
+                "!create_task",
+                "!control",
+                "!control_group",
+            }:
+                service.set_state(user)
 
         if command == "!subjects":
             subjects = service.subjects()
@@ -240,6 +251,58 @@ class BotHandler:
             )
         elif command == "!review" and len(params) == 3:
             self._show_review(service, user_id, int(params[0]), int(params[2]))
+        elif command == "!preview":
+            groups = service.groups()
+            items = [{"id": group.code, "name": group.code} for group in groups]
+            self.transport.send(
+                user_id,
+                "Выберите группу для просмотра заданий глазами студента:",
+                list_keyboard(items, "!preview_group", page, page_action="!preview"),
+            )
+        elif command == "!preview_group" and len(params) == 1:
+            assignments = service.assignments_for_group(params[0])
+            items = [
+                {
+                    "id": assignment.id,
+                    "name": "{} · {}".format(
+                        assignment.task.name, self._due_text(assignment.due_at)
+                    ),
+                }
+                for assignment in assignments
+            ]
+            self.transport.send(
+                user_id,
+                "Выберите задание группы {}:".format(params[0]),
+                list_keyboard(
+                    items,
+                    "!preview_assignment",
+                    page,
+                    page_action="!preview_group {}".format(params[0]),
+                ),
+            )
+        elif command == "!preview_assignment" and len(params) == 1:
+            assignment = service.assignment(params[0])
+            text = (
+                "Предпросмотр для группы: {group}\nПредмет: {subject}\n"
+                "Задание: {name}\nСрок выполнения: {due}".format(
+                    group=assignment.group_code,
+                    subject=assignment.task.subject.name,
+                    name=assignment.task.name,
+                    due=self._due_text(assignment.due_at),
+                )
+            )
+            self.transport.send(
+                user_id,
+                text,
+                [[
+                    button(
+                        "Назад к заданиям группы",
+                        "!preview_group {}".format(assignment.group_code),
+                        "negative",
+                    )
+                ]],
+                forward_ids=json.loads(assignment.task.material_ids or "[]") or None,
+            )
         elif command in ("!accept", "!decline") and len(params) == 2:
             status = 2 if command == "!accept" else 0
             service.review_submission(params[0], params[1], status, platform=self.platform)
@@ -259,13 +322,20 @@ class BotHandler:
             self.transport.send(user_id, "Введите название (логин) новой группы.")
         elif command == "!create_subject":
             service.set_state(user, "create_subject", {})
-            self.transport.send(user_id, "Введите название нового предмета.")
+            self.transport.send(
+                user_id,
+                "Введите название нового предмета (не короче 3 символов).",
+                [[button("Отмена", "!menu", "negative")]],
+            )
         elif command == "!create_task":
             service.set_state(user, "create_task_materials", {"material_ids": []})
             self.transport.send(
                 user_id,
-                "Отправьте материалы задания, затем нажмите «Продолжить».",
-                [[button("Продолжить", "!commit"), button("Отмена", "!menu", "negative")]],
+                "Отправьте материалы задания. Когда закончите, нажмите кнопку ниже.",
+                [[
+                    button("Завершить загрузку", "!commit", "positive"),
+                    button("Отмена", "!menu", "negative"),
+                ]],
             )
         elif command == "!control":
             self.transport.send(
@@ -360,7 +430,14 @@ class BotHandler:
             else:
                 data.setdefault("material_ids", []).append(str(message_id))
                 service.set_state(user, user.state, data)
-                self.transport.send(user_id, "Материал добавлен.")
+                self.transport.send(
+                    user_id,
+                    "Материал добавлен. Можете отправить ещё или завершить загрузку.",
+                    [[
+                        button("Завершить загрузку", "!commit", "positive"),
+                        button("Отмена", "!menu", "negative"),
+                    ]],
+                )
             return True
         if user.state == "create_task_name" and not command:
             data["name"] = text.strip()
@@ -371,7 +448,7 @@ class BotHandler:
             items = [{"id": subject.id, "name": subject.name} for subject in subjects]
             self.transport.send(
                 user_id,
-                "Выберите предмет:",
+                "Название сохранено. Выберите предмет для задания:",
                 list_keyboard(items, "!subject", page, page_action="!subject"),
             )
             return True
@@ -392,11 +469,28 @@ class BotHandler:
         if user.state == "set_due_date" and not command:
             due_at = self._parse_due_date(text.strip())
             if due_at is None:
-                self.transport.send(user_id, "Неверная дата. Используйте дд.мм.гггг чч:мм.")
+                self.transport.send(
+                    user_id,
+                    "Неверная дата. Используйте дд.мм.гггг чч:мм или пропустите срок.",
+                    [[
+                        button("Без срока", "!skip_due_date"),
+                        button("Отмена", "!menu", "negative"),
+                    ]],
+                )
                 return True
             assignment = service.assign_task(data["group_code"], data["task_id"], due_at)
             service.set_state(user)
             self._admin_menu(user_id, "Задание назначено группе {}.".format(assignment.group_code))
+            return True
+        if user.state == "set_due_date" and command == "!skip_due_date":
+            assignment = service.assign_task(data["group_code"], data["task_id"])
+            service.set_state(user)
+            self._admin_menu(
+                user_id,
+                "Задание назначено группе {} без срока сдачи.".format(
+                    assignment.group_code
+                ),
+            )
             return True
         return False
 
@@ -455,7 +549,14 @@ class BotHandler:
                 self.transport.send(user.platform_user_id, "Задание снято с группы.")
             else:
                 service.set_state(user, "set_due_date", {"group_code": group_code, "task_id": task_id})
-                self.transport.send(user.platform_user_id, "Введите срок сдачи в формате дд.мм.гггг чч:мм.")
+                self.transport.send(
+                    user.platform_user_id,
+                    "Введите срок сдачи (дд.мм.гггг чч:мм) или назначьте задание без срока.",
+                    [[
+                        button("Без срока", "!skip_due_date"),
+                        button("Отмена", "!menu", "negative"),
+                    ]],
+                )
             return
         if remove:
             assignments = service.assignments_for_group(group_code)
@@ -548,7 +649,7 @@ class BotHandler:
 
     @staticmethod
     def _due_text(due_at):
-        return due_at.strftime("%d.%m.%Y %H:%M")
+        return due_at.strftime("%d.%m.%Y %H:%M") if due_at else "без срока"
 
     def _menu(self, user_id, text):
         self.transport.send(user_id, text, [[button("Выбрать предмет", "!subjects")]])
@@ -557,8 +658,15 @@ class BotHandler:
         self.transport.send(
             user_id,
             text,
-            [[button("Проверить задания", "!subjects", "positive")],
-             [button("Управление", "!control"), button("Создать", "!create")]],
+            [
+                [button("Проверить задания", "!subjects", "positive"),
+                 button("Как видит студент", "!preview")],
+                [button("Добавить предмет", "!create_subject"),
+                 button("Добавить задание", "!create_task")],
+                [button("Назначить задание", "!control_group"),
+                 button("Управление", "!control")],
+            ],
+            inline=False,
         )
 
 

@@ -84,7 +84,7 @@ class Assignment(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     group_code = Column(String(80), ForeignKey("class_groups.code"), nullable=False)
     task_id = Column(Integer, ForeignKey("class_tasks.id"), nullable=False)
-    due_at = Column(DateTime, nullable=False)
+    due_at = Column(DateTime, nullable=True)
 
     group = relationship("ClassGroup", back_populates="assignments")
     task = relationship("Task", back_populates="assignments")

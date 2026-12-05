@@ -84,7 +84,7 @@ class ClassroomService:
         self.session.flush()
         return task
 
-    def assign_task(self, group_code, task_id, due_at):
+    def assign_task(self, group_code, task_id, due_at=None):
         group = self.session.get(ClassGroup, group_code)
         task = self.session.get(Task, int(task_id))
         if group is None:
@@ -169,7 +169,7 @@ class ClassroomService:
             .join(Assignment.task)
             .options(joinedload(Assignment.task).joinedload(Task.subject))
             .where(Assignment.group_code == user.group_code)
-            .order_by(Assignment.due_at, Assignment.id)
+            .order_by(Assignment.due_at.is_(None), Assignment.due_at, Assignment.id)
         )
         if subject_id is not None:
             statement = statement.where(Task.subject_id == int(subject_id))
@@ -182,7 +182,7 @@ class ClassroomService:
             .join(Assignment.task)
             .options(joinedload(Assignment.task).joinedload(Task.subject))
             .where(Assignment.group_code == group_code)
-            .order_by(Assignment.due_at, Assignment.id)
+            .order_by(Assignment.due_at.is_(None), Assignment.due_at, Assignment.id)
         )
         if subject_id is not None:
             statement = statement.where(Task.subject_id == int(subject_id))

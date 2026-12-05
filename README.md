@@ -71,12 +71,36 @@ Compose stores the default SQLite database in the persistent `classroom-data`
 volume. To use another SQLAlchemy-supported database, set `DATABASE_URL` in
 `.env`. Run only one bot instance for this VK community.
 
-To deploy updates after pushing them to GitHub:
+## Update an existing installation
 
-```sh
-git pull
-sudo docker compose up --build -d
-```
+After the updated version has been pushed to GitHub, connect to the server and
+run these commands from the project directory (the directory containing
+`compose.yaml`):
+
+1. Download the latest version:
+
+   ```sh
+   git pull --ff-only
+   ```
+
+2. Rebuild the image and restart the bot:
+
+   ```sh
+   sudo docker compose up --build -d
+   ```
+
+3. Check that the container is running and review its startup logs:
+
+   ```sh
+   sudo docker compose ps
+   sudo docker compose logs --tail=100 math-bot
+   ```
+
+The bot may be briefly unavailable while it restarts. Its database is stored in
+the persistent `classroom-data` volume and is preserved during this update.
+Database changes required by a new version are applied when the bot starts.
+Do not run `docker compose down -v` during an update; that removes the database
+volume and its data.
 
 To stop the bot without deleting its database:
 
@@ -87,9 +111,9 @@ sudo docker compose down
 Do not run `docker compose down -v` unless you intend to delete the database
 volume and its data.
 
-The application creates its new tables on startup and leaves legacy tables
-untouched. Existing users and classroom records are not automatically migrated.
-Group passwords are stored as salted PBKDF2 hashes.
+The application creates its new tables on startup and makes the assignment
+deadline optional for existing databases. Other legacy tables and records are
+left untouched. Group passwords are stored as salted PBKDF2 hashes.
 
 ## Features
 
@@ -97,6 +121,8 @@ Group passwords are stored as salted PBKDF2 hashes.
 - Subject and assignment creation, group enrollment, and due-date assignment.
 - Student assignment materials and VK-message-based submissions.
 - Administrator review and acceptance/rejection of submissions.
+- Persistent administrator shortcuts and assignment previews in the student view.
+- Optional assignment deadlines.
 - Persistent conversation state for multi-step admin and student actions.
 
 The package separates settings, persistence/models, classroom services, command

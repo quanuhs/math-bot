@@ -19,33 +19,33 @@ class VKTransport:
             resolved_group_id = int(groups[0]["id"])
         self.longpoll = VkBotLongPoll(self.api._vk, resolved_group_id)
 
-    def send(self, user_id, text, buttons=None, forward_ids=None):
+    def send(self, user_id, text, buttons=None, forward_ids=None, inline=True):
         params = {
             "user_id": int(user_id),
             "message": text,
             "random_id": secrets.randbelow(2**31 - 1),
         }
         if buttons:
-            params["keyboard"] = json.dumps(
-                {
-                    "inline": True,
-                    "buttons": [
-                        [
-                            {
-                                "action": {
-                                    "type": "text",
-                                    "label": button.label,
-                                    "payload": json.dumps(button.action, ensure_ascii=False),
-                                },
-                                "color": button.color,
-                            }
-                            for button in row
-                        ]
-                        for row in buttons
-                    ],
-                },
-                ensure_ascii=False,
-            )
+            keyboard = {
+                "inline": inline,
+                "buttons": [
+                    [
+                        {
+                            "action": {
+                                "type": "text",
+                                "label": button.label,
+                                "payload": json.dumps(button.action, ensure_ascii=False),
+                            },
+                            "color": button.color,
+                        }
+                        for button in row
+                    ]
+                    for row in buttons
+                ],
+            }
+            if not inline:
+                keyboard["one_time"] = False
+            params["keyboard"] = json.dumps(keyboard, ensure_ascii=False)
         if forward_ids:
             params["forward_messages"] = ",".join(str(message_id) for message_id in forward_ids)
         self.api.messages.send(**params)

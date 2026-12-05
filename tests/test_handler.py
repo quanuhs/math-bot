@@ -14,13 +14,14 @@ class FakeTransport:
     def __init__(self):
         self.messages = []
 
-    def send(self, user_id, text, buttons=None, forward_ids=None):
+    def send(self, user_id, text, buttons=None, forward_ids=None, inline=True):
         self.messages.append(
             {
                 "user_id": user_id,
                 "text": text,
                 "buttons": buttons,
                 "forward_ids": forward_ids,
+                "inline": inline,
             }
         )
 
@@ -63,6 +64,62 @@ class BotHandlerTests(unittest.TestCase):
             self.assertIsNotNone(subject)
             self.assertEqual(["501"], json.loads(task.material_ids))
         self.assertFalse(any("ошибка" in item["text"].lower() for item in self.transport.messages))
+
+    def test_admin_menu_has_persistent_shortcuts_and_material_finish_button(self):
+        self.send(1)
+        menu = self.transport.messages[-1]
+        self.assertFalse(menu["inline"])
+        self.assertEqual(
+            {
+                "!subjects",
+                "!preview",
+                "!create_subject",
+                "!create_task",
+                "!control_group",
+                "!control",
+            },
+            {button.action for row in menu["buttons"] for button in row},
+        )
+
+        self.send(1, "!create_task")
+        self.send(1, message_id=501)
+        self.assertEqual(
+            "!commit",
+            self.transport.messages[-1]["buttons"][0][0].action,
+        )
+        self.assertIn("завершить загрузку", self.transport.messages[-1]["text"].lower())
+        self.send(1, "!preview")
+        with self.session_factory() as session:
+            self.assertEqual("", session.get(User, 1).state)
+
+    def test_admin_can_assign_task_without_deadline_and_preview_student_view(self):
+        with self.session_factory.begin() as session:
+            service = ClassroomService(session)
+            service.create_group("class-a", "secret")
+            service.ensure_user(1, is_admin=True)
+            subject = service.create_subject("Algebra")
+            service.add_subject_to_group("class-a", subject.id)
+            task = service.create_task(subject.id, "Exercises", ["501"])
+            task_id = task.id
+
+        self.send(1, "!sign_task class-a")
+        self.send(1, "!sign_task class-a {}".format(task_id))
+        self.send(1, "!skip_due_date")
+
+        with self.session_factory() as session:
+            service = ClassroomService(session)
+            assignment = service.assignments_for_group("class-a")[0]
+            assignment_id = assignment.id
+            self.assertIsNone(assignment.due_at)
+
+        self.send(1, "!preview")
+        self.send(1, "!preview_group class-a")
+        self.send(1, "!preview_assignment {}".format(assignment_id))
+
+        preview = self.transport.messages[-1]
+        self.assertIn("Предпросмотр для группы: class-a", preview["text"])
+        self.assertIn("Срок выполнения: без срока", preview["text"])
+        self.assertEqual(["501"], preview["forward_ids"])
 
     def test_registration_command_uses_group_password(self):
         self.send(1)
